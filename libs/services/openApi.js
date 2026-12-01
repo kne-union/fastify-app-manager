@@ -65,6 +65,88 @@ module.exports = fp(async (fastify, options) => {
     return response.json();
   };
 
+  const gatewayPathPrefix = () => String(options.pathPrefix || '/app').replace(/\/$/, '') || '/app';
+
+  /**
+   * 将子应用 OpenAPI paths 改写为宿主网关路径 /app/{name}{originalPath}，
+   * 便于宿主 @kne/fastify-mcp 用 inject 经网关调用。
+   */
+  const rewriteFederatedPaths = (spec, { name }) => {
+    const prefix = `${gatewayPathPrefix()}/${name}`;
+    const appTag = `应用:${name}`;
+    const paths = {};
+    for (const [apiPath, item] of Object.entries(spec?.paths || {})) {
+      const normalized = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
+      const federatedPath = `${prefix}${normalized}`;
+      if (!item || typeof item !== 'object') {
+        paths[federatedPath] = item;
+        continue;
+      }
+      const next = {};
+      for (const [key, value] of Object.entries(item)) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          next[key] = value;
+          continue;
+        }
+        const tags = Array.isArray(value.tags) ? value.tags.slice() : [];
+        if (!tags.includes(appTag)) {
+          tags.push(appTag);
+        }
+        // 子应用常只有泛化 tags（如「管理后台」）；未声明 x-mcp-scenarios 时用应用标签，避免 MCP 目录整片「未分类」
+        const existingScenarios = value['x-mcp-scenarios'] ?? value.mcp?.scenarios;
+        const mcpScenarios = Array.isArray(existingScenarios) && existingScenarios.length ? existingScenarios : [appTag];
+        next[key] = Object.assign({}, value, {
+          'x-app-name': name,
+          'x-mcp-scenarios': mcpScenarios,
+          tags
+        });
+      }
+      paths[federatedPath] = next;
+    }
+    return Object.assign({}, spec, {
+      info: Object.assign({}, spec?.info || {}, {
+        title: spec?.info?.title ? `${spec.info.title} (via ${name})` : name,
+        'x-app-name': name,
+        'x-federated-path-prefix': prefix
+      }),
+      paths
+    });
+  };
+
+  /** 单应用联邦 OpenAPI（路径已改写） */
+  const getFederatedDocument = async ({ name }) => rewriteFederatedPaths(await getDocument({ name }), { name });
+
+  /**
+   * 拉取全部 running 应用的联邦文档。
+   * 返回 { apps: [{ name, document }], errors: [{ name, error }], document }；
+   * document 为合并 paths 的总文档，供宿主一次 seed。
+   */
+  const federateRunning = async () => {
+    const { pageData } = await getAppService().list({ filter: { status: 'running' }, perPage: 1000, currentPage: 1 });
+    const apps = [];
+    const errors = [];
+    const mergedPaths = {};
+    for (const row of pageData || []) {
+      const name = row.name;
+      try {
+        const document = await getFederatedDocument({ name });
+        apps.push({ name, document });
+        Object.assign(mergedPaths, document.paths || {});
+      } catch (e) {
+        errors.push({ name, error: e.message || String(e) });
+      }
+    }
+    return {
+      apps,
+      errors,
+      document: {
+        openapi: '3.0.3',
+        info: { title: 'app-manager federated openapi', version: '1.0.0' },
+        paths: mergedPaths
+      }
+    };
+  };
+
   /** 以登录用户身份签发访问子应用接口的令牌（在线调试用），返回 { token, expiresAt } */
   const issueUserToken = async ({ name, userId, tenantId }) => {
     if (!userId) {
@@ -158,6 +240,16 @@ module.exports = fp(async (fastify, options) => {
   };
 
   Object.assign(fastify[options.name].services, {
-    openApi: { getDocument, issueUserToken, listRecords, countRecords, saveRecords, removeRecords }
+    openApi: {
+      getDocument,
+      getFederatedDocument,
+      federateRunning,
+      rewriteFederatedPaths,
+      issueUserToken,
+      listRecords,
+      countRecords,
+      saveRecords,
+      removeRecords
+    }
   });
 });

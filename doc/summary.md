@@ -1,6 +1,6 @@
 ### 项目概述
 
-`@kne/fastify-app-manager` 是面向可信团队内部的 **单机应用市场** Fastify 插件：上传 Fullstack Biz App 的 zip 版本、由 PM2 拉起独立 Node 进程、按分配端口反代访问，并提供管理 API、文件日志与 SSE 实时推送。
+`@kne/fastify-app-manager` 是面向可信团队内部的 **单机应用市场** Fastify 插件：上传 Fullstack Biz App 的 zip 版本、由 PM2 拉起独立 Node 进程、按分配端口反代访问，并提供管理 API、文件日志与 SSE 实时推送。kne 宿主可另引 `@kne/fastify-app-manager/host`（`createKneHostOptions`）生成租户/权限/文件等默认钩子，租户上下文走 `@kne/fastify-kv-cache`。
 
 适用场景：内网/堡垒机上的业务应用集中托管；不负责多机编排、硬磁盘配额或 WebSocket 升级。
 

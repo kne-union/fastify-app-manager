@@ -7,7 +7,20 @@ const Fastify = require('fastify');
 const { createMockPm2, installMockPm2, uninstallMockPm2 } = require('./helpers/mockPm2');
 
 const PORT = 5480;
-const DOC = { openapi: '3.0.3', info: { title: 'demo', version: '1.0.0' }, paths: {} };
+const DOC = {
+  openapi: '3.0.3',
+  info: { title: 'demo', version: '1.0.0' },
+  paths: {
+    '/api/v1/ping': {
+      get: {
+        summary: 'ping',
+        tags: ['健康'],
+        'x-mcp-scenarios': ['运维'],
+        responses: { 200: { description: 'ok' } }
+      }
+    }
+  }
+};
 
 const fakeJwt = exp => ['h', Buffer.from(JSON.stringify({ exp })).toString('base64url'), 's'].join('.');
 
@@ -85,6 +98,46 @@ describe('app open-api', function () {
     expect(res.statusCode).to.equal(200);
     expect(res.json()).to.deep.equal(DOC);
     expect(upstreamRequests).to.deep.equal([{ url: '/open-api.json', authorization: 'Bearer docs-token-demo' }]);
+  });
+
+  it('federates open-api paths under /app/{name}', async () => {
+    await build(hooks);
+    await markRunning();
+    const res = await fastify.inject({ method: 'GET', url: '/api/v1/app-manager/app/open-api/federate?name=demo' });
+    expect(res.statusCode).to.equal(200);
+    const doc = res.json();
+    expect(doc.paths).to.have.property('/app/demo/api/v1/ping');
+    expect(doc.paths['/app/demo/api/v1/ping'].get['x-app-name']).to.equal('demo');
+    expect(doc.paths['/app/demo/api/v1/ping'].get.tags).to.include('应用:demo');
+    // 子应用已声明 x-mcp-scenarios 时保留，不覆盖成应用标签
+    expect(doc.paths['/app/demo/api/v1/ping'].get['x-mcp-scenarios']).to.deep.equal(['运维']);
+    expect(doc.info['x-federated-path-prefix']).to.equal('/app/demo');
+  });
+
+  it('federates default x-mcp-scenarios to 应用:{name} when missing', async () => {
+    DOC.paths['/api/v1/ping'].get = {
+      summary: 'ping',
+      tags: ['健康'],
+      responses: { 200: { description: 'ok' } }
+    };
+    await build(hooks);
+    await markRunning();
+    const res = await fastify.inject({ method: 'GET', url: '/api/v1/app-manager/app/open-api/federate?name=demo' });
+    expect(res.statusCode).to.equal(200);
+    expect(res.json().paths['/app/demo/api/v1/ping'].get['x-mcp-scenarios']).to.deep.equal(['应用:demo']);
+    // restore fixture for later tests
+    DOC.paths['/api/v1/ping'].get['x-mcp-scenarios'] = ['运维'];
+  });
+
+  it('federate-all merges running apps and records failures', async () => {
+    await build(hooks);
+    await markRunning();
+    const res = await fastify.inject({ method: 'POST', url: '/api/v1/app-manager/app/open-api/federate-all', payload: {} });
+    expect(res.statusCode).to.equal(200);
+    const body = res.json();
+    expect(body.apps.map(item => item.name)).to.deep.equal(['demo']);
+    expect(body.document.paths).to.have.property('/app/demo/api/v1/ping');
+    expect(body.errors).to.deep.equal([]);
   });
 
   it('issues a user token for the current user', async () => {

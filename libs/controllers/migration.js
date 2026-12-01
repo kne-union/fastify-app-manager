@@ -46,7 +46,9 @@ module.exports = fp(async (fastify, options) => {
             ),
             totalCount: num('脚本数量')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.migration.list(request.query)
@@ -64,7 +66,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name', 'file'],
           properties: Object.assign({}, versionProps, { file: { type: 'string', description: SQL_FILE } })
         },
-        response: success('脚本内容', obj('脚本内容', { name: str('文件名'), content: str('SQL 内容') }))
+        response: success('脚本内容', obj('脚本内容', { name: str('文件名'), content: str('SQL 内容') })),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.migration.content(request.query)
@@ -86,7 +90,9 @@ module.exports = fp(async (fastify, options) => {
             content: { type: 'string', description: 'SQL 内容' }
           })
         },
-        response: success('保存结果', obj('保存结果', { name: str('文件名') }))
+        response: success('保存结果', obj('保存结果', { name: str('文件名') })),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.migration.save(request.body)
@@ -104,7 +110,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name', 'versionId', 'file'],
           properties: Object.assign({}, versionProps, { file: { type: 'string', description: SQL_FILE } })
         },
-        response: success('删除结果', obj('删除结果', { name: str('文件名') }))
+        response: success('删除结果', obj('删除结果', { name: str('文件名') })),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.migration.remove(request.body)
@@ -126,7 +134,9 @@ module.exports = fp(async (fastify, options) => {
             action: { type: 'string', enum: ['execute', 'mark', 'unmark'], description: '操作：execute 执行，mark 标记已执行，unmark 撤销执行记录；linked 应用不传 versionId' }
           })
         },
-        response: success('操作结果', migrationResult)
+        response: success('操作结果', migrationResult),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.migration.action(request.body)

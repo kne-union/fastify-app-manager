@@ -25,7 +25,9 @@ module.exports = fp(async (fastify, options) => {
             icon: { type: 'string', description: '可选应用图标（文件 id）；未传时从远程应用站点抓取 favicon/manifest 图标并经 saveIconFile 保存，抓取失败则不设置图标' }
           }
         },
-        response: success('导入后的应用', obj({ name: str('应用 name'), kind: str('managed|linked'), status: str('状态') }))
+        response: success('导入后的应用', obj({ name: str('应用 name'), kind: str('managed|linked'), status: str('状态') })),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.link.importByInstallKey(request.body || {})
@@ -39,7 +41,9 @@ module.exports = fp(async (fastify, options) => {
         tags: [TAG_APP],
         summary: '同步全部外部关联应用',
         description: '拉取远程权限树快照、幂等 ensure OIDC，并探测 /ready 写回 status',
-        response: success('同步结果', any())
+        response: success('同步结果', any()),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': true
       }
     },
     async () => services.link.syncAllLinked()
@@ -57,7 +61,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name'],
           properties: { name: { type: 'string', description: '应用 name' } }
         },
-        response: success('同步结果', any())
+        response: success('同步结果', any()),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': true
       }
     },
     async request => {
@@ -88,7 +94,9 @@ module.exports = fp(async (fastify, options) => {
             offset: { type: 'number', description: '偏移' }
           }
         },
-        response: success('审计列表', any())
+        response: success('审计列表', any()),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': false
       }
     },
     async request => {

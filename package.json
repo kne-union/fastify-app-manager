@@ -1,6 +1,6 @@
 {
   "name": "@kne/fastify-app-manager",
-  "version": "0.1.42",
+  "version": "0.1.44",
   "description": "Fastify 单机应用市场插件：版本上传、PM2 托管、路径/域名反代与日志 SSE",
   "main": "index.js",
   "scripts": {
@@ -21,6 +21,7 @@
   "files": [
     "index.js",
     "oidc.js",
+    "host.js",
     "libs",
     "sql"
   ],
@@ -49,10 +50,14 @@
     "@kne/fastify-namespace": "*",
     "@kne/fastify-sequelize": "*",
     "fastify-plugin": ">=5",
-    "@kne/fastify-oidc": "*"
+    "@kne/fastify-oidc": "*",
+    "@kne/fastify-kv-cache": "*"
   },
   "peerDependenciesMeta": {
     "@kne/fastify-oidc": {
+      "optional": true
+    },
+    "@kne/fastify-kv-cache": {
       "optional": true
     }
   },
