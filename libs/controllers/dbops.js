@@ -41,7 +41,9 @@ module.exports = fp(async (fastify, options) => {
             pageData: list('表结构', tableInfo),
             totalCount: num('表数量')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.dbops.listTables(request.query)
@@ -63,7 +65,9 @@ module.exports = fp(async (fastify, options) => {
             mode: { type: 'string', enum: ['union', 'replace'], description: 'union 与已登记的合并（默认），replace 整体替换' }
           }
         },
-        response: success('登记结果', obj('登记结果', { ownedTables: strArray('登记后的所属表'), dbScope: str(DB_SCOPE) }))
+        response: success('登记结果', obj('登记结果', { ownedTables: strArray('登记后的所属表'), dbScope: str(DB_SCOPE) })),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.registerTables(request.body)
@@ -92,7 +96,9 @@ module.exports = fp(async (fastify, options) => {
             discovered: strArray('库中扫描到的表（不含系统表）'),
             claimed: strArray('本次新领取的表')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.syncOwnedFromDatabase(request.body)
@@ -133,7 +139,9 @@ module.exports = fp(async (fastify, options) => {
             softDeleteField: str('软删除字段名'),
             softDeleteSupported: bool('表中是否有软删除字段')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': false
       }
     },
     async request => {
@@ -177,7 +185,9 @@ module.exports = fp(async (fastify, options) => {
             pk: { type: 'string', description: 'JSON primary key object' }
           }
         },
-        response: success('查询结果', obj('查询结果', { data: obj('行数据，不存在为 null'), primaryKey: strArray('主键列名') }))
+        response: success('查询结果', obj('查询结果', { data: obj('行数据，不存在为 null'), primaryKey: strArray('主键列名') })),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': false
       }
     },
     async request => {
@@ -211,7 +221,9 @@ module.exports = fp(async (fastify, options) => {
             }
           }
         },
-        response: success('保存结果', obj('保存结果', { data: obj('保存后的行'), action: str('执行的操作：insert 插入，update 更新') }))
+        response: success('保存结果', obj('保存结果', { data: obj('保存后的行'), action: str('执行的操作：insert 插入，update 更新') })),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.saveRow(request.body)
@@ -242,7 +254,9 @@ module.exports = fp(async (fastify, options) => {
             mode: str('删除方式：soft 软删除，hard 物理删除'),
             softDeleteField: str('软删除字段名（软删除时返回）')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.removeRow(request.body)
@@ -265,7 +279,9 @@ module.exports = fp(async (fastify, options) => {
             pk: { type: 'object', description: '主键对象 { 列名: 值 }' }
           }
         },
-        response: success('恢复结果', obj('恢复结果', { ok: bool('是否成功'), softDeleteField: str('软删除字段名') }))
+        response: success('恢复结果', obj('恢复结果', { ok: bool('是否成功'), softDeleteField: str('软删除字段名') })),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.restoreRow(request.body)
@@ -297,7 +313,9 @@ module.exports = fp(async (fastify, options) => {
             rowCount: num('返回的行数'),
             truncated: bool('是否因超过最大行数被截断')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.runQuery(request.body)
@@ -320,7 +338,9 @@ module.exports = fp(async (fastify, options) => {
             mode: { type: 'string', enum: ['json', 'file'], description: 'json 按表导出为 JSON 打包成 zip（默认），file 复制 sqlite 文件（仅独享 sqlite 库）' }
           }
         },
-        response: success('导出结果', exportResult)
+        response: success('导出结果', exportResult),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.exportData(request.body)
@@ -343,7 +363,9 @@ module.exports = fp(async (fastify, options) => {
             removeSqliteFile: { type: 'boolean', description: '独享 sqlite 库时同时删除数据库文件' }
           }
         },
-        response: success('清理结果', cleanupResult)
+        response: success('清理结果', cleanupResult),
+        'x-mcp-scenarios': ['应用数据'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.dbops.cleanup(request.body)

@@ -76,9 +76,21 @@ const appBodyProps = {
   isPublic: { type: 'boolean', description: '是否公开，公开的应用未登录也能在应用中心看到；不传视为公开' },
   entries: entriesSchema,
   homePath: { type: 'string', description: '应用首页路径（相对应用根，默认 /）；也可填完整 http(s) URL，详情「主页」Tab 用 iframe 打开' },
-  env: { type: 'object', description: '应用环境变量；值为 ******** 的密钥变量保持原值，PORT 与宿主维护的系统变量会被忽略' },
-  pm2Config: { type: 'object', description: 'PM2 覆盖配置，与插件级 pm2Defaults 合并' },
-  options: { type: 'object', description: '扩展配置（如 secretEnvKeys 指定按密钥处理的变量名）' }
+  env: {
+    type: 'object',
+    additionalProperties: true,
+    description: '应用环境变量；值为 ******** 的密钥变量保持原值，PORT 与宿主维护的系统变量会被忽略'
+  },
+  pm2Config: {
+    type: 'object',
+    additionalProperties: true,
+    description: 'PM2 覆盖配置，与插件级 pm2Defaults 合并（如 instances、max_memory_restart）'
+  },
+  options: {
+    type: 'object',
+    additionalProperties: true,
+    description: '扩展配置（如 secretEnvKeys 指定按密钥处理的变量名）'
+  }
 };
 
 const pageQuery = {
@@ -104,7 +116,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name', 'label'],
           properties: Object.assign({ name: { type: 'string', description: '应用 name：小写字母、数字和 -，作为访问路径 /app/{name}，创建后不可修改' } }, appBodyProps)
         },
-        response: success('创建的应用', app())
+        response: success('创建的应用', app()),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.app.create(request.body)
@@ -123,7 +137,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name'],
           properties: Object.assign({ name: { type: 'string', description: '要更新的应用 name' } }, appBodyProps)
         },
-        response: success('更新后的应用', app())
+        response: success('更新后的应用', app()),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.app.save(request.body)
@@ -137,7 +153,9 @@ module.exports = fp(async (fastify, options) => {
         tags: [TAG_CENTER],
         summary: '应用中心：运行中应用的公开信息（普通登录用户可访问）',
         description: '返回所有运行中的应用（含未公开的），只包含展示用字段',
-        response: success('运行中的应用，按创建时间倒序', pageResult('应用', centerApp))
+        response: success('运行中的应用，按创建时间倒序', pageResult('应用', centerApp)),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.centerList({ request })
@@ -152,7 +170,9 @@ module.exports = fp(async (fastify, options) => {
         summary: '应用中心：声明了菜单的应用及其菜单树（普通登录用户可访问）',
         description:
           '只含通过 filterCenterApps 与 filterCenterMenus 的应用；没有声明菜单或菜单为空的应用不出现。菜单快照在应用就绪与 linked 同步时拉取。应用挂了（status=error）但曾经就绪过时仍返回，菜单沿用上一次的快照，进入页面时前端调用 center/status 异步检测并展示错误；从未就绪过的 error 应用不出现',
-        response: success('声明了菜单的应用，按创建时间倒序', pageResult('应用', centerMenuApp))
+        response: success('声明了菜单的应用，按创建时间倒序', pageResult('应用', centerMenuApp)),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.menu.centerMenus({ request })
@@ -172,7 +192,9 @@ module.exports = fp(async (fastify, options) => {
             tenantId: { type: 'string', description: '要查看的租户 ID（仅超级管理员）' }
           }
         },
-        response: success('当前租户可见的运行中应用，按创建时间倒序', pageResult('应用展示设置', displaySetting))
+        response: success('当前租户可见的运行中应用，按创建时间倒序', pageResult('应用展示设置', displaySetting)),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.menu.displaySettings({ request, tenantId: request.query?.tenantId })
@@ -204,7 +226,9 @@ module.exports = fp(async (fastify, options) => {
             displayMode: str('展示方式，未设置过为 null'),
             labelI18n: obj('租户级应用名称多语言')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.menu.saveDisplaySetting({ name: request.body.name, displayMode: request.body.displayMode, labelI18n: request.body.labelI18n, tenantId: request.body.tenantId, request })
@@ -226,7 +250,9 @@ module.exports = fp(async (fastify, options) => {
             name: { type: 'string', description: APP_NAME }
           }
         },
-        response: success('应用当前可用状态', appStatus)
+        response: success('应用当前可用状态', appStatus),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.menu.appStatus({ name: request.query.name, request })
@@ -253,7 +279,9 @@ module.exports = fp(async (fastify, options) => {
             token: str('访问子应用接口的令牌'),
             expiresAt: any('过期时间，令牌不含 exp 时为 null')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.menu.issueCenterToken({ name: request.body.name, request })
@@ -265,7 +293,9 @@ module.exports = fp(async (fastify, options) => {
       schema: {
         tags: [TAG_CENTER],
         summary: '应用中心：运行中且公开的应用（无需登录）',
-        response: success('运行中且公开的应用，按创建时间倒序', pageResult('应用', centerApp))
+        response: success('运行中且公开的应用，按创建时间倒序', pageResult('应用', centerApp)),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': false
       }
     },
     async () => services.app.centerList({ publicOnly: true })
@@ -301,7 +331,9 @@ module.exports = fp(async (fastify, options) => {
             background_color: str('背景色'),
             icons: list('图标', obj('图标', { src: str('图标地址'), sizes: str('尺寸'), type: str('MIME 类型') }))
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用中心'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {
@@ -328,7 +360,9 @@ module.exports = fp(async (fastify, options) => {
             secretEnvKeys: { type: 'array', items: { type: 'string' }, description: '追加为密钥的变量名（值在接口中掩码）；已是密钥的变量不能撤销，只随变量删除而移除' }
           }
         },
-        response: success('更新后的应用', app())
+        response: success('更新后的应用', app()),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.app.saveEnv(request.body)
@@ -374,7 +408,9 @@ module.exports = fp(async (fastify, options) => {
             ),
             others: list('已配置但未在 schema 中声明的变量', obj('未声明的变量', { key: str('变量名'), secret: bool('是否为密钥'), value: any('当前值，密钥为 ********') }))
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.getEnvDeclaration(request.query)
@@ -395,10 +431,84 @@ module.exports = fp(async (fastify, options) => {
             name: { type: 'string', description: APP_NAME }
           }
         },
-        response: success('子应用的 OpenAPI 文档原文')
+        response: success('子应用的 OpenAPI 文档原文', {
+          type: 'object',
+          additionalProperties: true,
+          description: 'OpenAPI 3 文档原文'
+        }),
+        'x-mcp-scenarios': ['应用接口'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.openApi.getDocument(request.query)
+  );
+
+  fastify.get(
+    `${options.prefix}/app/open-api/federate`,
+    {
+      onRequest: auth(),
+      schema: {
+        tags: [TAG_OPEN_API],
+        summary: '联邦 OpenAPI：路径改写为 /app/{name}{原 path}，供宿主 MCP 同步',
+        description: '读取子应用 /open-api.json 后将 paths 改为宿主网关前缀，并打上 x-app-name；宿主启动后调用 fastify.mcp.injectOpenApi(doc) 合并进 MCP 可见文档，再在管理台开启接口',
+        query: {
+          type: 'object',
+          required: ['name'],
+          properties: {
+            name: { type: 'string', description: APP_NAME }
+          }
+        },
+        response: success('联邦后的 OpenAPI 文档', {
+          type: 'object',
+          additionalProperties: true,
+          description: 'paths 已改写为 /app/{name}/… 的 OpenAPI 文档'
+        }),
+        'x-mcp-scenarios': ['应用接口', 'MCP同步'],
+        'x-mcp-confirm': false
+      }
+    },
+    async request => services.openApi.getFederatedDocument(request.query)
+  );
+
+  fastify.post(
+    `${options.prefix}/app/open-api/federate-all`,
+    {
+      onRequest: auth(),
+      schema: {
+        tags: [TAG_OPEN_API],
+        summary: '联邦全部 running 应用的 OpenAPI',
+        description: '逐个拉取并改写路径；单个失败记入 errors，不中断其余。document 为合并 paths 的总文档',
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {},
+          description: '无需参数'
+        },
+        response: success(
+          '联邦结果',
+          obj('联邦结果', {
+            apps: list(
+              '成功联邦的应用',
+              obj('应用联邦文档', {
+                name: str(APP_NAME),
+                document: any('联邦 OpenAPI 文档')
+              })
+            ),
+            errors: list(
+              '失败项',
+              obj('失败项', {
+                name: str(APP_NAME),
+                error: str('错误信息')
+              })
+            ),
+            document: any('合并全部成功应用 paths 的 OpenAPI 文档')
+          })
+        ),
+        'x-mcp-scenarios': ['应用接口', 'MCP同步'],
+        'x-mcp-confirm': false
+      }
+    },
+    async () => services.openApi.federateRunning()
   );
 
   fastify.post(
@@ -422,7 +532,9 @@ module.exports = fp(async (fastify, options) => {
             token: str('访问子应用接口的令牌'),
             expiresAt: any('过期时间，令牌不含 exp 时为 null')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用接口'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.openApi.issueUserToken(Object.assign({}, request.body, { userId: request.userInfo?.id }))
@@ -447,7 +559,9 @@ module.exports = fp(async (fastify, options) => {
             limit: { type: 'integer', minimum: 1, maximum: 100, description: '每次返回的条数，不传返回全部' }
           }
         },
-        response: success('记录列表；调用记录按时间倒序，用例按时间正序', pageResult('记录（保存时的原文）', any('记录原文')))
+        response: success('记录列表；调用记录按时间倒序，用例按时间正序', pageResult('记录（保存时的原文）', any('记录原文'))),
+        'x-mcp-scenarios': ['应用接口'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.openApi.listRecords(request.query)
@@ -468,7 +582,9 @@ module.exports = fp(async (fastify, options) => {
             type: { type: 'string', enum: ['history', 'case'], description: RECORD_TYPE }
           }
         },
-        response: success('{ [operationKey]: 记录数 }，没有 operationKey 的记录计在空字符串键下')
+        response: success('{ [operationKey]: 记录数 }，没有 operationKey 的记录计在空字符串键下'),
+        'x-mcp-scenarios': ['应用接口'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.openApi.countRecords(request.query)
@@ -508,7 +624,9 @@ module.exports = fp(async (fastify, options) => {
             }
           }
         },
-        response: empty('保存成功，返回空对象')
+        response: empty('保存成功，返回空对象'),
+        'x-mcp-scenarios': ['应用接口'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.openApi.saveRecords(Object.assign({}, request.body, { userId: request.userInfo?.id }))
@@ -531,7 +649,9 @@ module.exports = fp(async (fastify, options) => {
             all: { type: 'boolean', description: '为 true 时忽略 ids，清空该类型全部记录' }
           }
         },
-        response: empty('删除成功，返回空对象')
+        response: empty('删除成功，返回空对象'),
+        'x-mcp-scenarios': ['应用接口'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.openApi.removeRecords(request.body)
@@ -546,7 +666,9 @@ module.exports = fp(async (fastify, options) => {
         summary: '上传应用版本 zip（multipart 传 file，或 JSON 传宿主文件 fileId）',
         description:
           '请求体字段：name 应用 name（必填）；version 版本号（必填，同一应用不能重复）；label 版本说明；file 部署包 zip（multipart）或 fileId 宿主文件 ID（JSON 或 multipart 字段，需配置 resolveVersionFile）。部署包需包含 server/ 与 server/env.schema.json，校验并安装依赖后登记版本',
-        response: success('上传的版本', version)
+        response: success('上传的版本', version),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': true
       }
     },
     async request => {
@@ -591,7 +713,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name'],
           properties: Object.assign({ name: { type: 'string', description: APP_NAME } }, pageQuery)
         },
-        response: success('版本列表，按上传时间倒序', pageResult('版本', version))
+        response: success('版本列表，按上传时间倒序', pageResult('版本', version)),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.listVersions(request.query)
@@ -613,7 +737,9 @@ module.exports = fp(async (fastify, options) => {
             token: { type: 'string', description: QUERY_TOKEN }
           }
         },
-        response: raw('zip 文件流（application/zip，附件名 {name}-{version}.zip）；由版本目录打包时不含 server/node_modules 与 server/build')
+        response: raw('zip 文件流（application/zip，附件名 {name}-{version}.zip）；由版本目录打包时不含 server/node_modules 与 server/build'),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {
@@ -675,7 +801,9 @@ module.exports = fp(async (fastify, options) => {
             pathUrl: str('访问地址，如 /app/{name}/'),
             domain: str('绑定域名，未绑定为 null')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.app.deploy(request.body)
@@ -698,7 +826,9 @@ module.exports = fp(async (fastify, options) => {
             token: { type: 'string', description: QUERY_TOKEN }
           }
         },
-        response: raw('text/event-stream 事件流')
+        response: raw('text/event-stream 事件流'),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {
@@ -747,7 +877,9 @@ module.exports = fp(async (fastify, options) => {
           required: ['name'],
           properties: Object.assign({ name: { type: 'string', description: APP_NAME } }, pageQuery)
         },
-        response: success('部署记录，按开始时间倒序；每个应用只保留最近若干条', pageResult('部署记录', deployRecord))
+        response: success('部署记录，按开始时间倒序；每个应用只保留最近若干条', pageResult('部署记录', deployRecord)),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.deployList(request.query)
@@ -779,7 +911,9 @@ module.exports = fp(async (fastify, options) => {
               log: str('部署日志（按 logLines 截取的最后若干行，换行分隔）')
             })
           )
-        )
+        ),
+        'x-mcp-scenarios': ['应用部署'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.deployDetail(request.query)
@@ -809,7 +943,9 @@ module.exports = fp(async (fastify, options) => {
             pageQuery
           )
         },
-        response: success('应用列表，按创建时间倒序', pageResult('应用', appListItem))
+        response: success('应用列表，按创建时间倒序', pageResult('应用', appListItem)),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.list(request.query)
@@ -829,7 +965,9 @@ module.exports = fp(async (fastify, options) => {
             name: { type: 'string', description: APP_NAME }
           }
         },
-        response: success('应用详情，含进行中的部署与最近一次部署记录', appDetail)
+        response: success('应用详情，含进行中的部署与最近一次部署记录', appDetail),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.detail(request.query)
@@ -854,7 +992,9 @@ module.exports = fp(async (fastify, options) => {
             required: ['name'],
             properties: { name: { type: 'string', description: APP_NAME } }
           },
-          response: success('操作后的应用', app())
+          response: success('操作后的应用', app()),
+          'x-mcp-scenarios': ['应用运维'],
+          'x-mcp-confirm': true
         }
       },
       async request => services.app[action](request.body)
@@ -889,7 +1029,9 @@ module.exports = fp(async (fastify, options) => {
             export: exportResult,
             cleanup: cleanupResult
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用管理'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.app.remove(request.body)
@@ -928,7 +1070,9 @@ module.exports = fp(async (fastify, options) => {
             totalCount: num('文件总行数'),
             hasMore: bool('是否还有更早的日志')
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.logs(request.query)
@@ -948,7 +1092,9 @@ module.exports = fp(async (fastify, options) => {
             name: { type: 'string', description: APP_NAME }
           }
         },
-        response: success('日志文件列表', pageResult('日志文件', logFile))
+        response: success('日志文件列表', pageResult('日志文件', logFile)),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.logFiles(request.query)
@@ -970,7 +1116,9 @@ module.exports = fp(async (fastify, options) => {
             token: { type: 'string', description: QUERY_TOKEN }
           }
         },
-        response: raw('日志文件流：.gz 归档为 application/gzip，其余为 text/plain；当前日志只读到请求时的长度')
+        response: raw('日志文件流：.gz 归档为 application/gzip，其余为 text/plain；当前日志只读到请求时的长度'),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {
@@ -1003,7 +1151,9 @@ module.exports = fp(async (fastify, options) => {
             token: { type: 'string', description: QUERY_TOKEN }
           }
         },
-        response: raw('zip 文件流（application/zip，附件名 {name}-logs-{时间}.zip）')
+        response: raw('zip 文件流（application/zip，附件名 {name}-logs-{时间}.zip）'),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {
@@ -1041,7 +1191,9 @@ module.exports = fp(async (fastify, options) => {
             files: { type: 'array', minItems: 1, items: { type: 'string' }, description: '要删除的归档文件名' }
           }
         },
-        response: success('删除结果', obj('删除结果', { removed: strArray('实际删除的文件名（不存在的会跳过）') }))
+        response: success('删除结果', obj('删除结果', { removed: strArray('实际删除的文件名（不存在的会跳过）') })),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': true
       }
     },
     async request => services.app.removeLogFiles(request.body)
@@ -1064,7 +1216,9 @@ module.exports = fp(async (fastify, options) => {
             token: { type: 'string', description: QUERY_TOKEN }
           }
         },
-        response: raw('text/event-stream 事件流')
+        response: raw('text/event-stream 事件流'),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {
@@ -1131,7 +1285,9 @@ module.exports = fp(async (fastify, options) => {
             current: loadSample,
             pageData: list('最近的采样历史，按时间正序', loadSample)
           })
-        )
+        ),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async request => services.app.load(request.query)
@@ -1153,7 +1309,9 @@ module.exports = fp(async (fastify, options) => {
             token: { type: 'string', description: QUERY_TOKEN }
           }
         },
-        response: raw('text/event-stream 事件流')
+        response: raw('text/event-stream 事件流'),
+        'x-mcp-scenarios': ['应用运维'],
+        'x-mcp-confirm': false
       }
     },
     async (request, reply) => {

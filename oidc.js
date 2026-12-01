@@ -177,14 +177,11 @@ const createAppOidc = (fastify, { origin, issuer, serviceAudience, pathPrefix = 
 
   const docsTokenCache = new Map();
 
-  /** 签发访问子应用 /open-api.json 的服务令牌（audience 为子应用 OIDC_AUDIENCE，scope 为 open-api:read） */
+  /** 签发访问子应用 /open-api.json 的服务令牌（audience 按当前 ORIGIN 推导，scope 为 open-api:read） */
   const getOpenApiToken = async app => {
-    // app 详情接口会剔除系统注入的 env，audience 按部署时相同规则推导，以资源服务是否已登记判断接入
+    // app 详情会剔除系统 env；audience 用 resolveUrls（随宿主 ORIGIN），ORIGIN 变更后补登记资源再签发
     const { audience } = resolveUrls(app);
     await oidc().whenReady();
-    if (!(await oidc().models.resourceServer.findOne({ where: { identifier: audience } }))) {
-      throw new Error(`应用 ${app.name} 未接入 OIDC（server 未依赖 ${OIDC_PACKAGE} 或尚未部署），无法签发读取文档的令牌`);
-    }
     await ensureResourceServer({ identifier: audience, name: app.label || app.name });
     const cached = docsTokenCache.get(audience);
     if (cached && cached.expiresAt - 30 * 1000 > Date.now()) {

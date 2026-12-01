@@ -18,7 +18,7 @@ npm i --save @kne/fastify-app-manager
 
 #### 项目概述
 
-`@kne/fastify-app-manager` 是面向可信团队内部的 **单机应用市场** Fastify 插件：上传 Fullstack Biz App 的 zip 版本、由 PM2 拉起独立 Node 进程、按分配端口反代访问，并提供管理 API、文件日志与 SSE 实时推送。
+`@kne/fastify-app-manager` 是面向可信团队内部的 **单机应用市场** Fastify 插件：上传 Fullstack Biz App 的 zip 版本、由 PM2 拉起独立 Node 进程、按分配端口反代访问，并提供管理 API、文件日志与 SSE 实时推送。kne 宿主可另引 `@kne/fastify-app-manager/host`（`createKneHostOptions`）生成租户/权限/文件等默认钩子，租户上下文走 `@kne/fastify-kv-cache`。
 
 适用场景：内网/堡垒机上的业务应用集中托管；不负责多机编排、硬磁盘配额或 WebSocket 升级。
 
@@ -367,6 +367,16 @@ await fastify.listen({ port: 3000 });
 ##### GET `{prefix}/app/open-api`
 
 运行中应用的 OpenAPI 文档：用 `getOpenApiToken` 签发的服务令牌请求子应用 `http://{upstreamHost}:{port}/open-api.json`，原样返回 JSON。
+
+##### GET `{prefix}/app/open-api/federate`
+
+将子应用 OpenAPI 的 `paths` 改写为宿主网关路径 `/app/{name}{原 path}`，并给 operation 打上 `x-app-name` 与 tag `应用:{name}`。宿主启动后 `fastify.mcp.injectOpenApi(doc)` 合并进 MCP 可见文档，管理台开启后再经 `call_api` inject 打网关。
+
+Query：`name`（必填）。
+
+##### POST `{prefix}/app/open-api/federate-all`
+
+对全部 `running` 应用执行联邦；单项失败记入 `errors`。返回 `{ apps: [{ name, document }], errors, document }`，其中 `document` 为合并全部成功 `paths` 的总文档。
 
 | 参数名 | 类型 | 必填 | 说明 |
 |--------|------|------|------|
@@ -1004,6 +1014,9 @@ data: {"name":"demo","ts":1791456608533,...}
 | 方法签名 | 说明 |
 |----------|------|
 | `getDocument({ name })` | 同 `GET .../app/open-api` |
+| `getFederatedDocument({ name })` | 同 `GET .../app/open-api/federate` |
+| `federateRunning()` | 同 `POST .../app/open-api/federate-all` |
+| `rewriteFederatedPaths(spec, { name })` | 纯函数：改写 paths（测试/自定义合并可用） |
 | `issueUserToken({ name, userId, tenantId? })` | 同 `POST .../app/open-api/token` |
 | `listRecords({ name, type, operationKey?, keyword?, offset?, limit? })` | 同 `GET .../app/open-api/records` |
 | `countRecords({ name, type })` | 同 `GET .../app/open-api/records/count` |
@@ -1235,10 +1248,39 @@ fastify.register(require('@kne/fastify-app-manager'), {
 | pathPrefix | string | 否 | `'/app'` | 与 app-manager 的 `pathPrefix` 一致 |
 | backchannelLogoutPath | string | 否 | `'/api/oidc/backchannel-logout'` | 子应用登出通知路径，拼在 `upstreamUrl` 之后，直连子应用进程 |
 
-返回 `{ systemEnvKeys, resolveSystemEnv, onAppRemoved, getOpenApiToken, issueUserAccessToken }`。
+返回 `{ systemEnvKeys, resolveSystemEnv, onAppRemoved, getOpenApiToken, issueUserAccessToken, getServiceToken, signPlatformAssertion, ensureLinkedRegistration, … }`。
 
 | 子应用情况 | 行为 |
 |------|------|
 | `server/package.json` 未依赖 `@kne/fastify-oidc` | 不登记、不注入 |
 | `server/env.schema.json` 声明 `AUTH_MODE` 默认值为 `standalone` | 不登记、不注入，保持自己的登录；之前以 central 启动过的应用注入 `AUTH_MODE=standalone` 覆盖 |
 | 其它依赖 `@kne/fastify-oidc` 的应用 | 登记资源服务、前端 client、服务 client，注入 `AUTH_MODE=central` 与 `OIDC_*` |
+
+#### kne 宿主默认钩子（`@kne/fastify-app-manager/host`）
+
+已接 `@kne/fastify-tenant` / `@kne/fastify-account` / `@kne/fastify-file-manager` 的宿主，用本模块生成中心列表裁剪、`canUseApp`、权限源同步、版本/图标文件回调等，避免各平台复制粘贴。
+
+**依赖**：须先注册 `@kne/fastify-kv-cache`（装饰器 `fastify.KVCache`）。租户上下文按 `request.id` 缓存（TTL 60s），不再使用 WeakMap。
+
+```js
+const createAppOidc = require('@kne/fastify-app-manager/oidc');
+const createKneHostOptions = require('@kne/fastify-app-manager/host');
+
+await fastify.register(require('@kne/fastify-kv-cache'), {
+  mode: 'pg', // 或 redis / hybrid
+  namespace: 'app-manager',
+  syncDB: true,
+  pg: { /* … */ }
+});
+
+const appOidc = createAppOidc(fastify, { origin, issuer, serviceAudience });
+fastify.register(require('@kne/fastify-app-manager'), createKneHostOptions(fastify, {
+  oidc: appOidc,
+  origin,
+  appsRoot,
+  portMin: 4100
+  // 需要定制时覆盖单个钩子即可，如 canUseApp
+}));
+```
+
+默认填入：`filterCenterApps` / `filterCenterMenus` / `canUseApp` / `getTenantId` / `canManageDisplay` / `getPermissionRootCodes` / `onPermissionsSynced` / `onPermissionsRemoved` / `resolveVersionFile` / `saveIconFile`，以及 `oidc` 摊开的 OIDC 钩子。后传入的同名字段覆盖默认。
