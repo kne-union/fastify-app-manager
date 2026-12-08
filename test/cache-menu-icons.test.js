@@ -23,8 +23,8 @@ describe('cacheMenuIcons', () => {
     expect(next[0].children[0].icon).to.equal('menu-icons/b.svg');
   });
 
-  it('拉取成功：经 saveIconFile + resolveFileUrl 改写为同源 URL', async () => {
-    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  it('拉取成功：经 saveIconFile + resolveFileUrl 改写为同源 URL，并写入 iconSvg', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><path fill="#333" d="M0 0h1v1H0z"/></svg>');
     const server = await new Promise(resolve => {
       const s = http.createServer((req, res) => {
         if (req.url === '/menu-icons/workspace.svg') {
@@ -45,12 +45,27 @@ describe('cacheMenuIcons', () => {
         saved.push(file);
         return 'file-1';
       },
-      resolveFileUrl: async id => `/api/v1/static/file/${id}.svg?filename=workspace.svg`
+      resolveFileUrl: async id => `/api/v1/static/file-id/${id}?filename=workspace.svg`
     });
     expect(saved).to.have.length(1);
     expect(saved[0].mimetype).to.equal('image/svg+xml');
-    expect(menus[0].icon).to.equal('/api/v1/static/file/file-1.svg?filename=workspace.svg');
+    expect(menus[0].icon).to.equal('/api/v1/static/file-id/file-1?filename=workspace.svg');
+    expect(menus[0].iconSvg).to.be.a('string');
+    expect(menus[0].iconSvg).to.include('width="20"');
+    expect(menus[0].iconSvg).to.include('fill="currentColor"');
+    expect(menus[0].iconSvg).to.not.include('#333');
     await new Promise(resolve => server.close(resolve));
+  });
+
+  it('rewriteMenuIcons 可同时写 icon 与 iconSvg', () => {
+    const menus = [{ key: 'a', icon: 'menu-icons/a.svg' }];
+    const next = rewriteMenuIcons(
+      menus,
+      { 'menu-icons/a.svg': '/api/v1/static/file-id/1?filename=a.svg' },
+      { 'menu-icons/a.svg': '<svg fill="currentColor" width="20" height="20"/>' }
+    );
+    expect(next[0].icon).to.equal('/api/v1/static/file-id/1?filename=a.svg');
+    expect(next[0].iconSvg).to.include('currentColor');
   });
 
   it('未配置 saveIconFile 时不改写', async () => {
