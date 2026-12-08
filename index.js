@@ -94,7 +94,8 @@ module.exports = fp(
         /**
          * 菜单相对路径 icon 缓存到宿主 file-manager（与应用图标共用）：
          * - saveIconFile({ buffer, filename, mimetype }) => fileId
-         * - resolveFileUrl(fileId) => 同源静态 URL（如 /api/v1/static/file/{hash}.svg?...）
+         * - resolveFileUrl(fileId) => 同源静态 URL（推荐 /api/v1/static/file-id/{id}?filename=...，勿返回 OSS 绝对链）
+         * SVG 会额外写入 menu.iconSvg（sanitize + currentColor），供前端内联跟侧栏色。
          * 未配置时菜单 icon 仍走 /app/{name}/... 网关回源；应用挂了后图标会 503。
          */
         saveIconFile: null,

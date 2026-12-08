@@ -1,5 +1,6 @@
 const { isLinked, linkedBaseUrl } = require('./appKind');
 const { isRelativeIconPath } = require('./menuManifest');
+const { normalizeMenuSvg } = require('./normalizeMenuSvg');
 
 const MAX_ICON_BYTES = 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -20,14 +21,25 @@ const collectRelativeIcons = menus => {
   return [...paths];
 };
 
-const rewriteMenuIcons = (menus, urlByPath) =>
+/**
+ * @param {Array} menus
+ * @param {Record<string, string>} urlByPath 相对路径 → 同源 file URL
+ * @param {Record<string, string>} [svgByPath] 相对路径 → 规范化 iconSvg
+ */
+const rewriteMenuIcons = (menus, urlByPath, svgByPath = {}) =>
   (Array.isArray(menus) ? menus : []).map(menu => {
     const next = Object.assign({}, menu);
-    if (isRelativeIconPath(menu.icon) && urlByPath[menu.icon]) {
-      next.icon = urlByPath[menu.icon];
+    const path = menu.icon;
+    if (isRelativeIconPath(path)) {
+      if (urlByPath[path]) {
+        next.icon = urlByPath[path];
+      }
+      if (svgByPath[path]) {
+        next.iconSvg = svgByPath[path];
+      }
     }
     if (Array.isArray(menu.children)) {
-      next.children = rewriteMenuIcons(menu.children, urlByPath);
+      next.children = rewriteMenuIcons(menu.children, urlByPath, svgByPath);
     }
     return next;
   });
@@ -58,8 +70,9 @@ const filenameOf = (iconPath, mimetype) => {
 };
 
 /**
- * 拉取菜单相对路径 icon，经 saveIconFile 存入宿主 file-manager，并改写为同源静态 URL。
- * 应用挂了时网关无法回源子应用静态资源，但 file-manager 地址仍可用。
+ * 拉取菜单相对路径 icon，经 saveIconFile 存入宿主 file-manager，并改写为同源静态 URL；
+ * SVG 同时写入规范化后的 iconSvg，供前端内联跟侧栏 currentColor。
+ * 应用挂了时网关无法回源子应用静态资源，但 snapshot 内 icon/iconSvg 仍可用。
  * 未配置 saveIconFile / resolveFileUrl 时原样返回。
  */
 const cacheMenuIcons = async ({ app, menus, upstreamHost, saveIconFile, resolveFileUrl, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, log } = {}) => {
@@ -76,6 +89,7 @@ const cacheMenuIcons = async ({ app, menus, upstreamHost, saveIconFile, resolveF
   }
 
   const urlByPath = {};
+  const svgByPath = {};
   await Promise.all(
     relativeIcons.map(async iconPath => {
       try {
@@ -110,13 +124,19 @@ const cacheMenuIcons = async ({ app, menus, upstreamHost, saveIconFile, resolveF
         if (fileUrl) {
           urlByPath[iconPath] = fileUrl;
         }
+        if (mimetype.includes('svg')) {
+          const iconSvg = normalizeMenuSvg(buffer.toString('utf8'));
+          if (iconSvg) {
+            svgByPath[iconPath] = iconSvg;
+          }
+        }
       } catch (err) {
         log?.warn?.({ err, app: app?.name, iconPath }, 'cache menu icon to file-manager failed');
       }
     })
   );
 
-  return Object.keys(urlByPath).length ? rewriteMenuIcons(menus, urlByPath) : menus;
+  return Object.keys(urlByPath).length || Object.keys(svgByPath).length ? rewriteMenuIcons(menus, urlByPath, svgByPath) : menus;
 };
 
 module.exports = {

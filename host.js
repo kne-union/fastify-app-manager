@@ -188,8 +188,23 @@ const createKneHostOptions = (fastify, options = {}) => {
       });
       return record.id;
     },
-    /** 菜单 icon 落盘后解析为同源静态 URL（@fastify/static，应用挂了仍可访问） */
-    resolveFileUrl: async fileId => fastify.fileManager.services.fileRecord.getFileUrl({ id: fileId })
+    /**
+     * 菜单 icon 落盘后解析为同源 file-id 代理 URL（勿用 getFileUrl：OSS 会吐绝对链，前端无法按主题色着色）。
+     * 形如 /api/v1/static/file-id/{id}?filename=xxx.svg
+     */
+    resolveFileUrl: async fileId => {
+      const prefix = fastify.fileManager.options.prefix;
+      let filename = 'icon.svg';
+      try {
+        const file = await fastify.fileManager.services.fileRecord.getFileInstance({ id: fileId });
+        if (file?.filename) {
+          filename = file.filename;
+        }
+      } catch (_) {
+        /* 无记录时仍返回可请求的 file-id 路径 */
+      }
+      return `${prefix}/file-id/${fileId}?filename=${encodeURIComponent(filename)}`;
+    }
   };
 
   return Object.assign({}, defaults, flattenOidc(oidc), rest);
