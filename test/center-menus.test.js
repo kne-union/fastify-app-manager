@@ -102,6 +102,10 @@ describe('center menus / center token', function () {
           res.writeHead(200, { 'content-type': 'application/json' });
           return res.end(JSON.stringify(remoteConfigBody));
         }
+        if (req.url === '/menu-icons/orders.svg') {
+          res.writeHead(200, { 'content-type': 'image/svg+xml' });
+          return res.end('<svg xmlns="http://www.w3.org/2000/svg"/>');
+        }
         res.writeHead(404, { 'content-type': 'application/json' });
         res.end('{}');
       });
@@ -316,6 +320,30 @@ describe('center menus / center token', function () {
       const settings = (await getSettings()).pageData.find(item => item.name === 'orders');
       expect(settings).to.include({ status: 'error', supportsMenu: true, menuCount: 2 });
       expect((await ordersRow()).options.menuSnapshot).to.deep.equal(before);
+    });
+
+    it('菜单相对路径 icon 落 file-manager 后，应用挂了仍保留同源静态 URL', async () => {
+      const saved = [];
+      await build({
+        saveIconFile: async file => {
+          saved.push(file);
+          return 'icon-file-1';
+        },
+        resolveFileUrl: async id => `/api/v1/static/file/${id}.svg?filename=orders.svg`
+      });
+      upstreamBody = {
+        integration: 'remote',
+        remote: { name: 'orders' },
+        menus: [{ key: 'orders', label: '订单', permission: 'orders:view', component: 'OrderList', icon: 'menu-icons/orders.svg' }]
+      };
+      const running = await getMenus();
+      expect(saved).to.have.length(1);
+      expect(saved[0].mimetype).to.equal('image/svg+xml');
+      expect(running.pageData[0].menus[0].icon).to.equal('/api/v1/static/file/icon-file-1.svg?filename=orders.svg');
+      await fastify.appManager.models.app.update({ status: 'error', message: 'down' }, { where: { name: 'orders' } });
+      const down = await getMenus();
+      expect(down.pageData[0].status).to.equal('error');
+      expect(down.pageData[0].menus[0].icon).to.equal('/api/v1/static/file/icon-file-1.svg?filename=orders.svg');
     });
 
     it('挂了的应用仍受 filterCenterMenus 与 filterCenterApps 约束', async () => {

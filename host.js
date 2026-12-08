@@ -187,7 +187,9 @@ const createKneHostOptions = (fastify, options = {}) => {
         file: { filename, encoding: '7bit', mimetype, buffer }
       });
       return record.id;
-    }
+    },
+    /** 菜单 icon 落盘后解析为同源静态 URL（@fastify/static，应用挂了仍可访问） */
+    resolveFileUrl: async fileId => fastify.fileManager.services.fileRecord.getFileUrl({ id: fileId })
   };
 
   return Object.assign({}, defaults, flattenOidc(oidc), rest);

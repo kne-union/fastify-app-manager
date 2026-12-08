@@ -2,6 +2,7 @@ const fp = require('fastify-plugin');
 const { isLinked, linkedBaseUrl, linkedApiBaseUrl, KIND_LINKED, KIND_MANAGED } = require('../utils/appKind');
 const { isServed, SERVED_STATUSES } = require('../utils/appAvailability');
 const { normalizeMenuManifest, flattenLeafMenus, proxyMenuIcons } = require('../utils/menuManifest');
+const { cacheMenuIcons } = require('../utils/cacheMenuIcons');
 const { fetchRemoteModuleConfig } = require('../utils/remoteModuleConfig');
 const { hasLabels, parseLabelI18n, mergeLabelI18n, appDefaultLabels } = require('../utils/labelI18n');
 
@@ -86,6 +87,18 @@ module.exports = fp(async (fastify, options) => {
         // 线上由 fastify-app-runtime 提供，本地 craco start 由 @kne/modules-dev 提供
         const { url, version } = await fetchRemoteModuleConfig({ baseUrl: linkedBaseUrl(app), timeoutMs: FETCH_TIMEOUT_MS });
         manifest.remote = Object.assign({}, manifest.remote, { url, version });
+      }
+      // 相对路径菜单 icon 落到宿主 file-manager，改写为同源静态 URL；应用挂了时仍能显示上次图标
+      if (Array.isArray(manifest.menus) && manifest.menus.length) {
+        manifest.menus = await cacheMenuIcons({
+          app,
+          menus: manifest.menus,
+          upstreamHost: options.upstreamHost,
+          saveIconFile: options.saveIconFile,
+          resolveFileUrl: options.resolveFileUrl,
+          timeoutMs: options.menuIconTimeoutMs || FETCH_TIMEOUT_MS,
+          log: fastify.log
+        });
       }
       return await saveSnapshot(app, { status: 'ok', fetchedAt, manifest });
     } catch (e) {

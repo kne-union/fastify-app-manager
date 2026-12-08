@@ -183,6 +183,7 @@ const flattenLeafMenus = menus => {
 /**
  * 关联应用（linked）的菜单图标多为相对路径（如 menu-icons/workspace.svg），宿主前端会按应用 baseUrl 解析，
  * 跨域取图会被 CORS 拦截。改写成网关路径 `${prefix}/${icon}`（即 /app/{name}/...），同源访问，由网关转发到子应用。
+ * 若 refresh 时已经 cacheMenuIcons 落到 file-manager，icon 会是 /api/.../static/file/...，以 / 开头，此处保持不变。
  * 绝对地址（http(s)、data:）、以 / 开头的路径与不含目录的值（如文件 id）保持不变。
  */
 const isRelativeIconPath = icon => typeof icon === 'string' && icon.includes('/') && !/^([a-z][a-z0-9+.-]*:|\/)/i.test(icon);
@@ -205,5 +206,6 @@ module.exports = {
   DEFAULT_PRESET,
   normalizeMenuManifest,
   flattenLeafMenus,
-  proxyMenuIcons
+  proxyMenuIcons,
+  isRelativeIconPath
 };
