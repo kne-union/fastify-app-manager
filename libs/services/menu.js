@@ -171,6 +171,12 @@ module.exports = fp(async (fastify, options) => {
 
   const defaultMode = () => (options.defaultDisplayMode === 'menu' ? 'menu' : 'center');
 
+  /** 应用创建/编辑时配置的默认展示方式；非法或不存在时视为未设置 */
+  const appDefaultMode = app => {
+    const mode = app?.options?.defaultDisplayMode;
+    return DISPLAY_MODES.includes(mode) ? mode : null;
+  };
+
   const tenantIdOf = async request => {
     if (request && typeof options.getTenantId === 'function') {
       const tenantId = await options.getTenantId({ request });
@@ -201,8 +207,11 @@ module.exports = fp(async (fastify, options) => {
     return new Map([...configured].filter(([, row]) => hasLabels(row.labelI18n)).map(([name, row]) => [name, row.labelI18n]));
   };
 
-  /** 生效的展示方式：没有可展示菜单的应用只能在应用中心 */
-  const effectiveMode = (app, configured) => (snapshotHasMenus(app) ? configuredMode(configured, app.name) || defaultMode() : 'center');
+  /**
+   * 生效的展示方式：没有可展示菜单的应用只能在应用中心；
+   * 有菜单时优先级为 租户设置 > 应用默认 defaultDisplayMode > 插件 defaultDisplayMode
+   */
+  const effectiveMode = (app, configured) => (snapshotHasMenus(app) ? configuredMode(configured, app.name) || appDefaultMode(app) || defaultMode() : 'center');
 
   /** 当前租户下以「左菜单」展示的应用 name 集合，应用中心据此隐藏这些应用 */
   const menuDisplayedNames = async ({ request, names }) => {
@@ -289,6 +298,7 @@ module.exports = fp(async (fastify, options) => {
         menuCount,
         displayMode: effectiveMode(app, configured),
         configured: !!configuredMode(configured, app.name),
+        defaultDisplayMode: appDefaultMode(app),
         labelI18n: configured.get(app.name)?.labelI18n || {},
         defaultLabelI18n: mergeLabelI18n(snapshot?.manifest?.labelI18n, app.labelI18n),
         menuStatus: snapshot?.status || 'none',

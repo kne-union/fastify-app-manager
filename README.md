@@ -218,7 +218,7 @@ await fastify.listen({ port: 3000 });
 | `linkRecheckIntervalMs` | number | 否 | `15000` | linked 应用健康检查失败（`status=error`）后，访问网关、应用中心列表、左菜单与管理端列表时按需复查（`/ready` 与权限同步）的最小间隔；子应用重启恢复后不必等定时同步或打开详情 |
 | `getTenantId` | function | 否 | `null` | `async ({ request }) => string \| null`，当前请求所属租户 id，用于按租户保存应用展示方式；不传则所有用户共用一份设置 |
 | `canManageDisplay` | function | 否 | `null` | `async ({ request, tenantId }) => boolean`，是否允许管理指定租户的应用展示方式（应由超级管理员放行，不应对普通租户放行）；仅在请求传了 `tenantId` 且返回 truthy 时可读写该租户的设置，**未配置时写入返回 403** |
-| `defaultDisplayMode` | string | 否 | `center` | 租户未设置时的默认展示方式：`center` 应用中心 \| `menu` 左菜单；仅对声明了菜单的应用生效，没有菜单的应用只能在应用中心 |
+| `defaultDisplayMode` | string | 否 | `center` | 插件级默认展示方式：`center` 应用中心 \| `menu` 左菜单；仅对声明了菜单且租户未设置、应用也未设置 `defaultDisplayMode` 时生效；没有菜单的应用只能在应用中心 |
 | `defaultAppDb` | object | 否 | `appsRoot/_shared/apps-data.sqlite` | 托管应用默认库（须与宿主主库分离） |
 | `dbQueryMaxRows` | number | 否 | `500` | 只读 query SQL 最大返回行数 |
 | `pm2Defaults` | object | 否 | 见下表 | 全局 PM2 默认；可被应用 `pm2Config` 覆盖 |
@@ -737,7 +737,7 @@ manifest 规则：
 }
 ```
 
-`displayMode` 为生效值：没有可展示菜单的应用恒为 `center`；声明了菜单且租户未设置时取 `defaultDisplayMode`（`configured: false`）。设置为 `menu` 的应用出现在 `app/center/menus` 并从 `app/center/list` 隐藏，设置为 `center` 反之。`labelI18n` 是该租户为应用配置的多语言名称（没有配置为 `{}`），`defaultLabelI18n` 是不含租户配置的默认多语言名称（应用中心配置覆盖子应用声明，没有为 `{}`），租户编辑名称时可作占位参考；`label` 始终是应用本身的默认名称。
+`displayMode` 为生效值：没有可展示菜单的应用恒为 `center`；声明了菜单时优先级为 **租户设置 > 应用 `defaultDisplayMode` > 插件 `defaultDisplayMode`**（`configured: false` 表示租户未显式设置）。设置为 `menu` 的应用出现在 `app/center/menus` 并从 `app/center/list` 隐藏，设置为 `center` 反之。响应另含应用级 `defaultDisplayMode`（未设置为 `null`）。`labelI18n` 是该租户为应用配置的多语言名称（没有配置为 `{}`），`defaultLabelI18n` 是不含租户配置的默认多语言名称（应用中心配置覆盖子应用声明，没有为 `{}`），租户编辑名称时可作占位参考；`label` 始终是应用本身的默认名称。
 
 ##### POST `{prefix}/app/center/display-settings/save`
 
