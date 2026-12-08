@@ -89,7 +89,9 @@ const appProps = {
   pathUrl: str('按路径访问的地址，如 /app/{name}/'),
   category: any('应用分类：{ code, name } 或分类编码字符串，未设置为 null'),
   isPublic: bool('是否公开（未登录可在应用中心看到），未设置视为公开'),
+  homePath: str('应用首页路径（相对应用根，默认 /）'),
   entries: list('应用入口', entry),
+  defaultDisplayMode: str('应用默认展示方式：center 应用中心，menu 左菜单；未设置为 null，租户未单独设置时优先用此值'),
   createdAt: any('创建时间'),
   updatedAt: any('更新时间'),
   deletedAt: any('删除时间')
@@ -166,7 +168,8 @@ const displaySetting = obj('应用在当前租户的展示方式', {
   supportsMenu: bool('应用是否声明了可展示的菜单；false 时只能在应用中心展示'),
   menuCount: num('可展示的菜单页面数（叶子菜单）'),
   displayMode: str('当前生效的展示方式：center 应用中心，menu 左菜单'),
-  configured: bool('租户是否显式设置过；false 表示使用默认值'),
+  configured: bool('租户是否显式设置过；false 表示使用应用默认或插件默认'),
+  defaultDisplayMode: str('应用级默认展示方式：center / menu；未设置为 null'),
   menuStatus: str('菜单快照状态：ok / none 未声明 / error 拉取或校验失败'),
   menuError: str('菜单快照失败原因')
 });

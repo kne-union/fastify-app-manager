@@ -451,6 +451,21 @@ describe('center menus / center token', function () {
       expect(names(await send('GET', 'list', { tenant: 't1' }))).to.deep.equal(['plain']);
     });
 
+    it('应用级 defaultDisplayMode 优先于插件默认，租户设置优先于应用级', async () => {
+      await build(hooks({ defaultDisplayMode: 'center' }));
+      const app = await fastify.appManager.models.app.findOne({ where: { name: 'orders' } });
+      await app.update({ options: Object.assign({}, app.options || {}, { defaultDisplayMode: 'menu' }) });
+      expect(names(await send('GET', 'menus', { tenant: 't1' }))).to.deep.equal(['orders']);
+      expect(names(await send('GET', 'list', { tenant: 't1' }))).to.deep.equal(['plain']);
+      const settings = (await send('GET', 'display-settings', { tenant: 't1' })).json().pageData.find(item => item.name === 'orders');
+      expect(settings).to.include({ displayMode: 'menu', configured: false, defaultDisplayMode: 'menu' });
+      expect((await save('orders', 'center')).statusCode).to.equal(200);
+      expect(names(await send('GET', 'menus', { tenant: 't1' }))).to.deep.equal([]);
+      expect(names(await send('GET', 'list', { tenant: 't1' }))).to.deep.equal(['orders', 'plain']);
+      const overridden = (await send('GET', 'display-settings', { tenant: 't1' })).json().pageData.find(item => item.name === 'orders');
+      expect(overridden).to.include({ displayMode: 'center', configured: true, defaultDisplayMode: 'menu' });
+    });
+
     it('保存需要 canManageDisplay 放行，未配置钩子也拒绝', async () => {
       await build(hooks());
       expect((await save('orders', 'menu', { tenant: 't1' })).statusCode).to.equal(403);

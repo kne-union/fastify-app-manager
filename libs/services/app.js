@@ -156,7 +156,23 @@ module.exports = fp(async (fastify, options) => {
     json.isPublic = isAppPublic(json);
     json.homePath = normalizeHomePath(json.options?.homePath);
     json.entries = resolveEntries(json);
+    const appDefaultDisplayMode = json.options?.defaultDisplayMode;
+    json.defaultDisplayMode = appDefaultDisplayMode === 'menu' || appDefaultDisplayMode === 'center' ? appDefaultDisplayMode : null;
     return json;
+  };
+
+  /** 应用默认展示方式：center / menu；空值清除，回落到插件 defaultDisplayMode */
+  const normalizeDefaultDisplayMode = raw => {
+    if (raw === undefined) {
+      return undefined;
+    }
+    if (raw === null || raw === '') {
+      return null;
+    }
+    if (raw !== 'center' && raw !== 'menu') {
+      httpError(400, 'defaultDisplayMode 只能是 center / menu');
+    }
+    return raw;
   };
 
   const getByName = async name => {
@@ -180,7 +196,7 @@ module.exports = fp(async (fastify, options) => {
   };
 
   const create = async data => {
-    const { name, label, labelI18n, domain, icon, description, category, isPublic, entries, homePath, env, pm2Config, options: appOptions } = data;
+    const { name, label, labelI18n, domain, icon, description, category, isPublic, entries, homePath, defaultDisplayMode, env, pm2Config, options: appOptions } = data;
     if (!name || !NAME_RE.test(name)) {
       httpError(400, 'invalid name: use lowercase slug [a-z0-9-]');
     }
@@ -230,6 +246,14 @@ module.exports = fp(async (fastify, options) => {
     } else {
       normalizedOptions.homePath = '/';
     }
+    const nextDefaultDisplayMode = normalizeDefaultDisplayMode(defaultDisplayMode !== undefined ? defaultDisplayMode : normalizedOptions.defaultDisplayMode);
+    if (nextDefaultDisplayMode === null) {
+      delete normalizedOptions.defaultDisplayMode;
+    } else if (nextDefaultDisplayMode !== undefined) {
+      normalizedOptions.defaultDisplayMode = nextDefaultDisplayMode;
+    } else {
+      delete normalizedOptions.defaultDisplayMode;
+    }
 
     let app;
     try {
@@ -259,9 +283,9 @@ module.exports = fp(async (fastify, options) => {
     return toPublicApp(app);
   };
 
-  const save = async ({ name, category, isPublic, entries, homePath, labelI18n, ...data }) => {
+  const save = async ({ name, category, isPublic, entries, homePath, defaultDisplayMode, labelI18n, ...data }) => {
     const app = await getByName(name);
-    const omit = ['name', 'port', 'rootPath', 'pm2Name', 'status', 'currentVersionId', 'homePath', 'kind', 'pathUrl', 'openUrl', 'entries', 'category', 'isPublic', 'secretEnvKeys', 'passthroughEnvKeys'];
+    const omit = ['name', 'port', 'rootPath', 'pm2Name', 'status', 'currentVersionId', 'homePath', 'defaultDisplayMode', 'kind', 'pathUrl', 'openUrl', 'entries', 'category', 'isPublic', 'secretEnvKeys', 'passthroughEnvKeys'];
     const patch = {};
     for (const [k, v] of Object.entries(data)) {
       if (omit.includes(k) || v === undefined) {
@@ -302,6 +326,16 @@ module.exports = fp(async (fastify, options) => {
     }
     if (homePath !== undefined) {
       patch.options = Object.assign({}, patch.options || app.options || {}, { homePath: normalizeHomePath(homePath) });
+    }
+    if (defaultDisplayMode !== undefined) {
+      const nextDefaultDisplayMode = normalizeDefaultDisplayMode(defaultDisplayMode);
+      const nextOptions = Object.assign({}, patch.options || app.options || {});
+      if (nextDefaultDisplayMode === null) {
+        delete nextOptions.defaultDisplayMode;
+      } else {
+        nextOptions.defaultDisplayMode = nextDefaultDisplayMode;
+      }
+      patch.options = nextOptions;
     }
     await app.update(patch);
     return toPublicApp(app);

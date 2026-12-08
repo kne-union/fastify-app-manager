@@ -76,6 +76,10 @@ const appBodyProps = {
   isPublic: { type: 'boolean', description: '是否公开，公开的应用未登录也能在应用中心看到；不传视为公开' },
   entries: entriesSchema,
   homePath: { type: 'string', description: '应用首页路径（相对应用根，默认 /）；也可填完整 http(s) URL，详情「主页」Tab 用 iframe 打开' },
+  defaultDisplayMode: {
+    type: ['string', 'null'],
+    description: '应用默认展示方式：center 应用中心，menu 左菜单；租户未单独设置时优先使用该值，再回落插件 defaultDisplayMode；传 null 清除'
+  },
   env: {
     type: 'object',
     additionalProperties: true,
