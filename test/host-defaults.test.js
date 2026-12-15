@@ -57,9 +57,16 @@ describe('createKneHostOptions', () => {
         }
       },
       fileManager: {
+        options: { namespace: 'default', prefix: '/api/v1/static' },
+        models: {
+          fileRecord: {
+            findOne: async () => null
+          }
+        },
         services: {
           fileRecord: {
             getFileBlob: async () => ({ buffer: Buffer.from('x') }),
+            getFileInstance: async () => ({ filename: 'icon.svg' }),
             uploadToFileSystem: async () => ({ id: 'file-1' })
           }
         }
@@ -121,5 +128,46 @@ describe('createKneHostOptions', () => {
     }
     expect(err).to.be.an('Error');
     expect(err.message).to.match(/fastify-kv-cache/);
+  });
+
+  it('saveIconFile：同内容 md5 已存在则复用 uuid，不重复 upload', async () => {
+    const crypto = require('node:crypto');
+    const buffer = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const hash = crypto.createHash('md5').update(buffer).digest('hex');
+    let uploaded = 0;
+    let findWhere = null;
+    const fastify = createFastify();
+    fastify.fileManager.models.fileRecord.findOne = async ({ where }) => {
+      findWhere = where;
+      return { uuid: 'existing-uuid', hash };
+    };
+    fastify.fileManager.services.fileRecord.uploadToFileSystem = async () => {
+      uploaded += 1;
+      return { id: 'new-uuid' };
+    };
+    const opts = createKneHostOptions(fastify, {});
+    const id = await opts.saveIconFile({ buffer, filename: 'product.svg', mimetype: 'image/svg+xml' });
+    expect(id).to.equal('existing-uuid');
+    expect(uploaded).to.equal(0);
+    expect(findWhere).to.deep.equal({ hash, namespace: 'default' });
+  });
+
+  it('saveIconFile：无同 hash 记录时才 upload', async () => {
+    let uploaded = 0;
+    const fastify = createFastify();
+    fastify.fileManager.models.fileRecord.findOne = async () => null;
+    fastify.fileManager.services.fileRecord.uploadToFileSystem = async ({ file }) => {
+      uploaded += 1;
+      expect(file.filename).to.equal('dashboard.svg');
+      return { id: 'fresh-uuid' };
+    };
+    const opts = createKneHostOptions(fastify, {});
+    const id = await opts.saveIconFile({
+      buffer: Buffer.from('png-bytes'),
+      filename: 'dashboard.svg',
+      mimetype: 'image/svg+xml'
+    });
+    expect(id).to.equal('fresh-uuid');
+    expect(uploaded).to.equal(1);
   });
 });
