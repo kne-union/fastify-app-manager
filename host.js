@@ -14,8 +14,29 @@
  * }));
  */
 
+const crypto = require('node:crypto');
+
 const TENANT_CTX_TTL_SEC = 60;
 const TENANT_CTX_PREFIX = 'app-manager:tenant-ctx:';
+
+/** 菜单 / favicon 落盘前按内容 md5 查已有 file_record，避免每次同步重复插入 */
+const findExistingFileIdByHash = async (fastify, buffer) => {
+  const models = fastify.fileManager?.models;
+  if (!models?.fileRecord || !Buffer.isBuffer(buffer) || !buffer.length) {
+    return null;
+  }
+  const hash = crypto.createHash('md5').update(buffer).digest('hex');
+  const where = { hash };
+  const namespace = fastify.fileManager?.options?.namespace;
+  if (namespace) {
+    where.namespace = namespace;
+  }
+  const existing = await models.fileRecord.findOne({
+    where,
+    order: [['id', 'ASC']]
+  });
+  return existing?.uuid || null;
+};
 
 const flattenOidc = oidc => {
   if (!oidc || typeof oidc !== 'object') {
@@ -183,6 +204,10 @@ const createKneHostOptions = (fastify, options = {}) => {
       return buffer;
     },
     saveIconFile: async ({ buffer, filename, mimetype }) => {
+      const existingId = await findExistingFileIdByHash(fastify, buffer);
+      if (existingId) {
+        return existingId;
+      }
       const record = await fastify.fileManager.services.fileRecord.uploadToFileSystem({
         file: { filename, encoding: '7bit', mimetype, buffer }
       });
