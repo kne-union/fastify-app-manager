@@ -6,6 +6,7 @@ const { createSequelizeFromEnv, SQL_MIGRATIONS_TABLE } = require('../utils/migra
 const { resolveAppDbEnv, hasAppDbConfig } = require('../utils/env');
 const { resolveDbScope, normalizeOwnedTables, isSystemTable, resolveTablePrefix, filterOwnedTables } = require('../utils/dbIdentity');
 const { assertReadOnlyQuerySql } = require('../utils/sqlQueryGuard');
+const { clampPositiveInt, wrapLimitedSelect, selectWithTimeout, isQueryTimeoutError } = require('../utils/limitedQuery');
 
 module.exports = fp(async (fastify, options) => {
   const { models } = fastify[options.name];
@@ -22,6 +23,31 @@ module.exports = fp(async (fastify, options) => {
     const err = new Error(message);
     err.statusCode = statusCode;
     throw err;
+  };
+
+  const maxQueryRows = () => {
+    const n = Number(options.dbQueryMaxRows);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 500;
+  };
+
+  const queryTimeoutMs = () => {
+    const n = Number(options.dbQueryTimeoutMs);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  };
+
+  const selectRows = async (sequelize, sql, replacements) => {
+    try {
+      return await selectWithTimeout(sequelize, sql, {
+        replacements,
+        timeoutMs: queryTimeoutMs(),
+        type: QueryTypes.SELECT
+      });
+    } catch (err) {
+      if (isQueryTimeoutError(err)) {
+        httpError(408, `query exceeded ${queryTimeoutMs()}ms`);
+      }
+      throw err;
+    }
   };
 
   const { isLinked } = require('../utils/appKind');
@@ -294,9 +320,11 @@ module.exports = fp(async (fastify, options) => {
   };
 
   const listRows = async ({ name, table, currentPage = 1, perPage = 20, filter, includeDeleted, sort, keyword } = {}) => {
+    const page = clampPositiveInt(currentPage, 1, Number.MAX_SAFE_INTEGER);
+    const pageSize = clampPositiveInt(perPage, 20, maxQueryRows());
     const app = await getByName(name);
     if (isLinked(app)) {
-      return linkedProxy().dbRows(app, { table, currentPage, perPage, filter, includeDeleted, sort, keyword });
+      return linkedProxy().dbRows(app, { table, currentPage: page, perPage: pageSize, filter, includeDeleted, sort, keyword });
     }
     const showDeleted = includeDeleted === true || includeDeleted === 'true' || includeDeleted === 1;
     return withSequelize(app, async sequelize => {
@@ -335,14 +363,10 @@ module.exports = fp(async (fastify, options) => {
           orderSql = ` ORDER BY ${parts.join(', ')}`;
         }
       }
-      const countRows = await sequelize.query(`SELECT COUNT(*) AS cnt FROM ${qTable}${finalWhere}`, {
-        replacements,
-        type: QueryTypes.SELECT
-      });
+      const countRows = await selectRows(sequelize, `SELECT COUNT(*) AS cnt FROM ${qTable}${finalWhere}`, replacements);
       const totalCount = Number(countRows[0]?.cnt || 0);
-      const offset = Math.max(0, (Number(currentPage) - 1) * Number(perPage));
-      const limit = Math.max(1, Number(perPage));
-      const pageData = await sequelize.query(`SELECT * FROM ${qTable}${finalWhere}${orderSql} LIMIT ${limit} OFFSET ${offset}`, { replacements, type: QueryTypes.SELECT });
+      const offset = (page - 1) * pageSize;
+      const pageData = await selectRows(sequelize, `SELECT * FROM ${qTable}${finalWhere}${orderSql} LIMIT ${pageSize} OFFSET ${offset}`, replacements);
       return {
         pageData,
         totalCount,
@@ -523,18 +547,20 @@ module.exports = fp(async (fastify, options) => {
   };
 
   const runQuery = async ({ name, sql, replacements = {}, maxRows } = {}) => {
+    const cap = maxQueryRows();
+    const requested = Number(maxRows);
+    const limit = clampPositiveInt(Number.isFinite(requested) && requested > 0 ? requested : cap, cap, cap);
     const app = await getByName(name);
     if (isLinked(app)) {
-      return linkedProxy().dbQuery(app, { sql, replacements, maxRows });
+      return linkedProxy().dbQuery(app, { sql, replacements, maxRows: limit });
     }
-    const limit = Math.min(Math.max(1, Number(maxRows) || options.dbQueryMaxRows || 500), options.dbQueryMaxRows || 500);
     const checked = assertReadOnlyQuerySql(sql);
     return withSequelize(app, async sequelize => {
       const scope = resolveDbScope(app.env || {}, app.options || {});
       if (scope === 'shared') {
         const all = await listAllTables(sequelize);
         const owned = new Set(getOwnedTables(app, all));
-        if (!checked.tables.length) {
+        if (checked.unresolved || !checked.tables.length) {
           httpError(400, 'unable to resolve table names from sql in shared db; use rows API or qualify FROM/JOIN tables');
         }
         for (const t of checked.tables) {
@@ -543,10 +569,7 @@ module.exports = fp(async (fastify, options) => {
           }
         }
       }
-      const rows = await sequelize.query(checked.sql, {
-        replacements: replacements || {},
-        type: QueryTypes.SELECT
-      });
+      const rows = await selectRows(sequelize, wrapLimitedSelect(checked.sql, limit + 1), replacements || {});
       const list = Array.isArray(rows) ? rows : [];
       const truncated = list.length > limit;
       const sliced = truncated ? list.slice(0, limit) : list;

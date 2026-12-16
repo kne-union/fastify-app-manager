@@ -112,7 +112,9 @@ module.exports = fp(
           storage: path.join(appsRoot, '_shared', 'apps-data.sqlite'),
           logging: false
         },
+        /** 只读 query 与表分页的最大行数；SELECT/WITH 在 SQL 里 LIMIT */
         dbQueryMaxRows: 500,
+        /** 上述查询的超时（毫秒）。postgres 用 statement_timeout，mysql 用 MAX_EXECUTION_TIME */
         dbQueryTimeoutMs: 15000,
         /** 宿主 fastify-sequelize 命名连接，用于默认托管库（推荐，复用宿主 pg 等驱动） */
         defaultAppDbConnection: null,
