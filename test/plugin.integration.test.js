@@ -986,6 +986,80 @@ describe('plugin integration', function () {
     });
     expect(queried.json().rowCount).to.equal(3);
 
+    const commaJoin = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/app-manager/app/db/query',
+      payload: { name: 'dataapp', sql: 'SELECT name FROM t_demo, secret_table' }
+    });
+    expect(commaJoin.statusCode).to.equal(403);
+
+    const tableUnion = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/app-manager/app/db/query',
+      payload: { name: 'dataapp', sql: 'SELECT name FROM t_demo UNION ALL TABLE secret_table' }
+    });
+    expect(tableUnion.statusCode).to.equal(403);
+
+    const tableFn = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/app-manager/app/db/query',
+      payload: { name: 'dataapp', sql: "SELECT * FROM json_each('[]')" }
+    });
+    expect(tableFn.statusCode).to.equal(400);
+
+    const nestedSecret = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/app-manager/app/db/query',
+      payload: { name: 'dataapp', sql: 'SELECT * FROM (SELECT name FROM secret_table) s' }
+    });
+    expect(nestedSecret.statusCode).to.equal(403);
+
+    const cteOwned = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/app-manager/app/db/query',
+      payload: { name: 'dataapp', sql: 'WITH c AS (SELECT name FROM t_demo) SELECT name FROM c' }
+    });
+    expect(cteOwned.statusCode).to.equal(200);
+    expect(cteOwned.json().rowCount).to.equal(4);
+
+    const Sequelize = require('sequelize');
+    const originalQuery = Sequelize.prototype.query;
+    const seen = [];
+    Sequelize.prototype.query = function (sql, queryOptions) {
+      seen.push(String(sql));
+      return originalQuery.call(this, sql, queryOptions);
+    };
+    try {
+      const limited = await fastify.inject({
+        method: 'POST',
+        url: '/api/v1/app-manager/app/db/query',
+        payload: { name: 'dataapp', sql: 'SELECT name FROM t_demo WHERE deleted_at IS NULL ORDER BY id', maxRows: 2 }
+      });
+      expect(limited.statusCode).to.equal(200);
+      expect(limited.json().rowCount).to.equal(2);
+      expect(limited.json().truncated).to.equal(true);
+      expect(seen.some(sql => sql.includes('app_manager_q') && /LIMIT 3\b/.test(sql))).to.equal(true);
+
+      const wide = await fastify.inject({
+        method: 'GET',
+        url: '/api/v1/app-manager/app/db/rows?name=dataapp&table=t_demo&perPage=100000'
+      });
+      expect(wide.statusCode).to.equal(400);
+
+      seen.length = 0;
+      const page = await fastify.appManager.services.dbops.listRows({
+        name: 'dataapp',
+        table: 't_demo',
+        perPage: 100000,
+        currentPage: 1
+      });
+      expect(page.pageData.length).to.be.at.most(500);
+      expect(seen.some(sql => /LIMIT 500\b/.test(sql))).to.equal(true);
+      expect(seen.some(sql => /LIMIT 100000\b/.test(sql))).to.equal(false);
+    } finally {
+      Sequelize.prototype.query = originalQuery;
+    }
+
     const denied = await fastify.inject({
       method: 'POST',
       url: '/api/v1/app-manager/app/db/query',

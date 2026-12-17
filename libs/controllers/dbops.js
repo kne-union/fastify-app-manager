@@ -9,6 +9,7 @@ const ROW_ID = '单列主键的值；联合主键用 pk';
 module.exports = fp(async (fastify, options) => {
   const { services } = fastify[options.name];
   const auth = () => options.createAuthenticate();
+  const rowPageMax = Math.max(1, Math.floor(Number(options.dbQueryMaxRows) || 500));
 
   fastify.get(
     `${options.prefix}/app/db/tables`,
@@ -119,7 +120,7 @@ module.exports = fp(async (fastify, options) => {
             name: { type: 'string', description: APP_NAME },
             table: { type: 'string', description: TABLE },
             currentPage: { type: 'number', default: 1, description: '页码，从 1 开始' },
-            perPage: { type: 'number', default: 20, description: '每页条数' },
+            perPage: { type: 'number', default: 20, maximum: rowPageMax, description: `每页条数，最多 ${rowPageMax}` },
             filter: { type: 'string', description: 'JSON object: equality or range { $gte,$lte,$gt,$lt }' },
             includeDeleted: { type: 'boolean', default: false, description: '是否包含已软删除的行' },
             keyword: { type: 'string', description: 'Fuzzy search across string columns (OR LIKE)' },
@@ -294,7 +295,7 @@ module.exports = fp(async (fastify, options) => {
       schema: {
         tags: [TAG],
         summary: '执行只读查询 SQL',
-        description: '只允许只读语句；共享库中只能查询应用所属的表。结果最多返回插件配置的 dbQueryMaxRows 行',
+        description: '只允许只读语句；共享库中只能查询应用所属的表。SELECT/WITH 在数据库侧 LIMIT（不超过 dbQueryMaxRows），并受 dbQueryTimeoutMs 限制',
         body: {
           type: 'object',
           required: ['name', 'sql'],
@@ -302,7 +303,7 @@ module.exports = fp(async (fastify, options) => {
             name: { type: 'string', description: APP_NAME },
             sql: { type: 'string', description: '只读查询 SQL' },
             replacements: { type: 'object', description: 'SQL 命名参数 { 参数名: 值 }' },
-            maxRows: { type: 'number', description: '最多返回的行数，不超过插件配置的 dbQueryMaxRows' }
+            maxRows: { type: 'number', maximum: rowPageMax, description: '最多返回的行数，不超过插件配置的 dbQueryMaxRows' }
           }
         },
         response: success(

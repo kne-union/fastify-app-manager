@@ -88,6 +88,35 @@ describe('网关：关联应用转发与令牌交换', function () {
 
   const call = (url, headers = {}) => fastify.inject({ method: 'GET', url, headers }).then(res => ({ statusCode: res.statusCode, body: res.statusCode === 200 ? res.json() : res.body }));
 
+  const openUpgrade = (listenPort, urlPath, headers = {}) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1',
+        port: listenPort,
+        path: urlPath,
+        agent: false,
+        headers: Object.assign(
+          {
+            Connection: 'Upgrade',
+            Upgrade: 'websocket',
+            'Sec-WebSocket-Version': '13',
+            'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='
+          },
+          headers
+        )
+      });
+      req.on('upgrade', (res, socket) => {
+        socket.destroy();
+        resolve({ upgraded: true, statusCode: res.statusCode });
+      });
+      req.on('response', res => {
+        res.resume();
+        resolve({ upgraded: false, statusCode: res.statusCode });
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
   beforeEach(async () => {
     issued = [];
     readyOk = true;
@@ -181,5 +210,84 @@ describe('网关：关联应用转发与令牌交换', function () {
     const res = await call('/app/orders/api/a', { authorization: `Bearer ${HOST_TOKEN}` });
     expect(res.body.authorization).to.equal(`Bearer ${HOST_TOKEN}`);
     expect(issued).to.deep.equal([]);
+  });
+
+  describe('WebSocket upgrade 令牌交换', () => {
+    let upgradeAuth;
+    let upgradeUrl;
+
+    const bindUpgradeCapture = () => {
+      upgradeAuth = null;
+      upgradeUrl = null;
+      upstream.on('upgrade', (req, socket) => {
+        upgradeAuth = req.headers.authorization || null;
+        upgradeUrl = req.url;
+        socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+        socket.end();
+      });
+    };
+
+    it('宿主令牌换成应用令牌再转发', async () => {
+      await build();
+      bindUpgradeCapture();
+      const listenUrl = await fastify.listen({ port: 0, host: '127.0.0.1' });
+      const port = new URL(listenUrl).port;
+      const res = await openUpgrade(port, '/app/orders/api/v1/ws', { authorization: `Bearer ${HOST_TOKEN}` });
+      expect(res.upgraded).to.equal(true);
+      expect(res.statusCode).to.equal(101);
+      expect(upgradeAuth).to.match(/^Bearer /);
+      expect(upgradeAuth).to.not.equal(`Bearer ${HOST_TOKEN}`);
+      expect(issued).to.have.length(1);
+    });
+
+    it('已是该应用 audience 的令牌原样转发', async () => {
+      await build();
+      bindUpgradeCapture();
+      const listenUrl = await fastify.listen({ port: 0, host: '127.0.0.1' });
+      const port = new URL(listenUrl).port;
+      issued.length = 0;
+      const res = await openUpgrade(port, '/app/orders/api/v1/ws', { authorization: `Bearer ${APP_TOKEN}` });
+      expect(res.upgraded).to.equal(true);
+      expect(upgradeAuth).to.equal(`Bearer ${APP_TOKEN}`);
+      expect(issued).to.deep.equal([]);
+    });
+
+    it('canUseApp 拒绝时 upgrade 返回 403，不把宿主令牌转给应用', async () => {
+      await build();
+      bindUpgradeCapture();
+      const listenUrl = await fastify.listen({ port: 0, host: '127.0.0.1' });
+      const port = new URL(listenUrl).port;
+      issued.length = 0;
+      const res = await openUpgrade(port, '/app/orders/api/v1/ws', { authorization: `Bearer ${HOST_TOKEN}`, 'x-deny': '1' });
+      expect(res.upgraded).to.equal(false);
+      expect(res.statusCode).to.equal(403);
+      expect(upgradeAuth).to.equal(null);
+      expect(issued).to.deep.equal([]);
+    });
+
+    it('query token 换成应用令牌，转发时去掉宿主 token', async () => {
+      await build();
+      bindUpgradeCapture();
+      const listenUrl = await fastify.listen({ port: 0, host: '127.0.0.1' });
+      const port = new URL(listenUrl).port;
+      const res = await openUpgrade(port, `/app/orders/api/v1/ws?token=${encodeURIComponent(HOST_TOKEN)}`);
+      expect(res.upgraded).to.equal(true);
+      expect(upgradeAuth).to.match(/^Bearer /);
+      expect(upgradeAuth).to.not.equal(`Bearer ${HOST_TOKEN}`);
+      expect(upgradeUrl).to.not.include('token=');
+      expect(issued).to.have.length(1);
+    });
+
+    it('Sec-WebSocket-Protocol 首段作为宿主令牌换票', async () => {
+      await build();
+      bindUpgradeCapture();
+      const listenUrl = await fastify.listen({ port: 0, host: '127.0.0.1' });
+      const port = new URL(listenUrl).port;
+      const res = await openUpgrade(port, '/app/orders/api/v1/ws', { 'Sec-WebSocket-Protocol': `${HOST_TOKEN}, chat` });
+      expect(res.upgraded).to.equal(true);
+      expect(upgradeAuth).to.match(/^Bearer /);
+      expect(upgradeAuth).to.not.equal(`Bearer ${HOST_TOKEN}`);
+      expect(issued).to.have.length(1);
+    });
   });
 });

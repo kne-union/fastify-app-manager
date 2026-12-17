@@ -32,7 +32,8 @@
 | `canManageDisplay` | function | 否 | `null` | `async ({ request, tenantId }) => boolean`，是否允许管理指定租户的应用展示方式（应由超级管理员放行，不应对普通租户放行）；仅在请求传了 `tenantId` 且返回 truthy 时可读写该租户的设置，**未配置时写入返回 403** |
 | `defaultDisplayMode` | string | 否 | `center` | 插件级默认展示方式：`center` 应用中心 \| `menu` 左菜单；仅对声明了菜单且租户未设置、应用也未设置 `defaultDisplayMode` 时生效；没有菜单的应用只能在应用中心 |
 | `defaultAppDb` | object | 否 | `appsRoot/_shared/apps-data.sqlite` | 托管应用默认库（须与宿主主库分离） |
-| `dbQueryMaxRows` | number | 否 | `500` | 只读 query SQL 最大返回行数 |
+| `dbQueryMaxRows` | number | 否 | `500` | 只读 query 与表分页的最大行数。`SELECT`/`WITH` 用子查询 `LIMIT` 在数据库侧截断；`perPage` 不超过该值 |
+| `dbQueryTimeoutMs` | number | 否 | `15000` | 上述查询的超时（毫秒）。PostgreSQL 在同一事务里 `SET LOCAL statement_timeout`，MySQL 用 `MAX_EXECUTION_TIME`；超时返回 408。SQLite 驱动不能取消语句，超时后停止等待 |
 | `pm2Defaults` | object | 否 | 见下表 | 全局 PM2 默认；可被应用 `pm2Config` 覆盖 |
 | `createAuthenticate` | function | 否 | 见说明 | 返回 `onRequest` 钩子数组；默认 `fastify.account.authenticate.user` + `admin` |
 | `createUserAuthenticate` | function | 否 | 见说明 | 应用中心等普通用户接口的 `onRequest` 钩子数组；默认尝试 `fastify.account.authenticate.user` |
@@ -261,12 +262,12 @@ Query：`name`（必填）。
 | POST | `{prefix}/app/db/tables/register` | 登记 `ownedTables`（`mode`: `union`/`replace`） |
 | POST | `{prefix}/app/db/tables/sync-owned` | 扫描库表并登记归属（共享库优先领取本应用前缀表；无前缀命中时再领取未被其它应用占用的表） |
 | POST | `{prefix}/app/db/tables/unregister` | 取消登记 |
-| GET | `{prefix}/app/db/rows` | 分页行；`filter` 为 JSON（等值或 `{ $gte,$lte,$gt,$lt }` 范围）；`keyword` 在字符串列上 OR LIKE；`sort` 为 JSON `[{ name, sort: ASC\|DESC }]` |
+| GET | `{prefix}/app/db/rows` | 分页行；`perPage` 不超过 `dbQueryMaxRows`；`filter` 为 JSON（等值或 `{ $gte,$lte,$gt,$lt }` 范围）；`keyword` 在字符串列上 OR LIKE；`sort` 为 JSON `[{ name, sort: ASC\|DESC }]` |
 | GET | `{prefix}/app/db/row` | 按 `id` 或 `pk` JSON 查一行 |
 | POST | `{prefix}/app/db/row/save` | 按主键 upsert；可选 `autoGenerate`（主键字段 → boolean）空值时用宿主 `sequelize.generateId` 雪花填充 |
 | POST | `{prefix}/app/db/row/remove` | 按主键删除 |
 | POST | `{prefix}/app/db/row/restore` | 按主键恢复软删除（清空 deleted_at） |
-| POST | `{prefix}/app/db/query` | **只读** SQL（`SELECT`/`WITH`/`EXPLAIN`/`SHOW`/`DESCRIBE`/`PRAGMA`）；共享库引用表须归属 |
+| POST | `{prefix}/app/db/query` | **只读** SQL（`SELECT`/`WITH`/`EXPLAIN`/`SHOW`/`DESCRIBE`/`PRAGMA`）；共享库须能解析出全部基表（含逗号连接、子查询、`UNION ALL TABLE`），且每张都已归属，解析不了则 400。`SELECT`/`WITH` 在数据库侧 `LIMIT`（默认 `dbQueryMaxRows`），超时 `dbQueryTimeoutMs` |
 | POST | `{prefix}/app/db/export` | 导出归属表为 zip（`mode=file` 仅独享 sqlite） |
 | POST | `{prefix}/app/db/cleanup` | `DROP` 归属表；失败项进入 `sql[]`，`manualRequired` |
 

@@ -165,6 +165,48 @@ describe('@kne/fastify-app-manager', function () {
       expect(() => assertReadOnlyQuerySql('SELECT 1; SELECT 2')).to.throw(/multiple/);
       expect(() => assertReadOnlyQuerySql('DELETE FROM t_foo')).to.throw();
     });
+
+    it('should see every base table, including comma joins, subqueries and TABLE', () => {
+      const comma = assertReadOnlyQuerySql('SELECT * FROM owned_table, secret_table');
+      expect(comma.tables).to.have.members(['owned_table', 'secret_table']);
+      expect(comma.unresolved).to.equal(false);
+
+      const tableUnion = assertReadOnlyQuerySql('SELECT * FROM owned_table UNION ALL TABLE secret_table');
+      expect(tableUnion.tables).to.have.members(['owned_table', 'secret_table']);
+
+      const selectUnion = assertReadOnlyQuerySql('SELECT * FROM owned_table UNION ALL SELECT * FROM secret_table');
+      expect(selectUnion.tables).to.have.members(['owned_table', 'secret_table']);
+
+      const nested = assertReadOnlyQuerySql('SELECT * FROM (SELECT * FROM secret_table) t');
+      expect(nested.tables).to.deep.equal(['secret_table']);
+
+      const joined = assertReadOnlyQuerySql('SELECT * FROM owned_table JOIN secret_table ON owned_table.id = secret_table.id');
+      expect(joined.tables).to.have.members(['owned_table', 'secret_table']);
+
+      const qualified = assertReadOnlyQuerySql('SELECT * FROM app.owned_table');
+      expect(qualified.tables).to.deep.equal(['owned_table']);
+
+      const quoted = assertReadOnlyQuerySql('SELECT * FROM "owned_table"');
+      expect(quoted.tables).to.deep.equal(['owned_table']);
+    });
+
+    it('should ignore CTE names and string literals when collecting base tables', () => {
+      const cte = assertReadOnlyQuerySql('WITH c AS (SELECT * FROM owned_table) SELECT * FROM c');
+      expect(cte.tables).to.deep.equal(['owned_table']);
+      expect(cte.unresolved).to.equal(false);
+
+      const cteSecret = assertReadOnlyQuerySql('WITH c AS (SELECT * FROM secret_table) SELECT * FROM c');
+      expect(cteSecret.tables).to.deep.equal(['secret_table']);
+
+      const literal = assertReadOnlyQuerySql("SELECT * FROM owned_table WHERE name = 'JOIN secret_table DROP'");
+      expect(literal.tables).to.deep.equal(['owned_table']);
+      expect(literal.unresolved).to.equal(false);
+    });
+
+    it('should mark table functions as unresolved', () => {
+      const fn = assertReadOnlyQuerySql("SELECT * FROM json_each('[]')");
+      expect(fn.unresolved).to.equal(true);
+    });
   });
 
   describe('pathRewrite', () => {

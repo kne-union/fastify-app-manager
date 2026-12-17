@@ -6,9 +6,46 @@ const { rewriteLocation, rewriteSetCookiePath, shouldRewriteBody, rewriteBody, t
 const { wantsHtml, renderUnavailablePage, getStatusText } = require('../utils/unavailablePage');
 const { isLinked, linkedApiBaseUrl } = require('../utils/appKind');
 
-const bearerToken = request => {
-  const match = /^Bearer\s+(\S+)$/i.exec(request.headers.authorization || '');
+const stripTokenQuery = url => {
+  const q = String(url || '').indexOf('?');
+  if (q < 0) {
+    return url;
+  }
+  const params = new URLSearchParams(url.slice(q + 1));
+  if (!params.has('token')) {
+    return url;
+  }
+  params.delete('token');
+  const rest = params.toString();
+  return rest ? `${url.slice(0, q)}?${rest}` : url.slice(0, q);
+};
+
+const bearerFromAuthorization = headers => {
+  const match = /^Bearer\s+(\S+)$/i.exec(headers.authorization || '');
   return match ? match[1] : null;
+};
+
+/** Upgrade 握手无法带自定义头时：Authorization → query token（同日志 SSE）→ Sec-WebSocket-Protocol 首段 */
+const bearerFromUpgrade = (headers, url) => {
+  const fromAuth = bearerFromAuthorization(headers);
+  if (fromAuth) {
+    return fromAuth;
+  }
+  const query = (url || '').split('?')[1];
+  if (query) {
+    const token = new URLSearchParams(query).get('token');
+    if (token) {
+      return token;
+    }
+  }
+  const proto = headers['sec-websocket-protocol'];
+  if (proto) {
+    const candidate = String(proto).split(',')[0].trim();
+    if (candidate) {
+      return candidate;
+    }
+  }
+  return null;
 };
 
 const decodeJwtPayload = token => {
@@ -42,9 +79,9 @@ module.exports = fp(async (fastify, options) => {
   /**
    * 宿主前端把登录用户令牌发到 /app/{name} 时，换成该应用 audience 的用户令牌再转发，子应用只认自己的 audience。
    * 已是该应用的令牌、或不是宿主登录令牌的，原样转发由子应用自行校验。
+   * canUseApp 拒绝时抛出 statusCode 403（HTTP / WebSocket 均由调用方处理）。
    */
-  const exchangeAuthorization = async (request, reply, app) => {
-    const token = bearerToken(request);
+  const exchangeBearerToken = async (token, request, reply, app) => {
     if (!token || !canExchange()) {
       return null;
     }
@@ -55,6 +92,10 @@ module.exports = fp(async (fastify, options) => {
     const appAudienceSuffix = `${pathPrefix}/${app.name}/api`;
     if ([].concat(payload.aud || []).some(aud => String(aud).replace(/\/+$/, '').endsWith(appAudienceSuffix))) {
       return null;
+    }
+    // 宿主鉴权读 Authorization。query / Sec-WebSocket-Protocol 取出的令牌先放进去，再走同一套校验。
+    if (!bearerFromAuthorization(request.headers)) {
+      request.headers.authorization = `Bearer ${token}`;
     }
     try {
       await runUserAuthenticate(request, reply);
@@ -69,6 +110,8 @@ module.exports = fp(async (fastify, options) => {
     const issued = await menu.issueAppToken(await menu.resolveAppUse({ name: app.name, request }));
     return `Bearer ${issued.token}`;
   };
+
+  const exchangeAuthorization = async (request, reply, app) => exchangeBearerToken(bearerFromAuthorization(request.headers), request, reply, app);
 
   const pathMatcher = new RegExp(`^${pathPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/([^/?#]+)`);
 
@@ -276,6 +319,38 @@ module.exports = fp(async (fastify, options) => {
     req.url = targetPath;
     if (isLinked(app)) {
       delete req.headers.cookie;
+    }
+    const upgradeRequest = { headers: req.headers };
+    const upgradeReply = (() => {
+      let statusCode = 500;
+      const reply = {
+        code(code) {
+          statusCode = code;
+          return reply;
+        },
+        header() {
+          return reply;
+        },
+        send() {
+          const err = new Error('upgrade rejected');
+          err.statusCode = statusCode;
+          throw err;
+        }
+      };
+      return reply;
+    })();
+    try {
+      const exchanged = await exchangeBearerToken(bearerFromUpgrade(req.headers, req.url), upgradeRequest, upgradeReply, app);
+      if (exchanged) {
+        req.headers.authorization = exchanged;
+        req.url = stripTokenQuery(req.url);
+      }
+    } catch (error) {
+      if (error?.statusCode === 403) {
+        return rejectUpgrade(socket, 403);
+      }
+      fastify.log.error(error);
+      return rejectUpgrade(socket, 502);
     }
     wsProxy.ws(req, socket, head, { target: upstream }, error => {
       fastify.log.warn({ err: error, app: app.name }, 'websocket upgrade proxy failed');
