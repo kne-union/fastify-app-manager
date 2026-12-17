@@ -54,6 +54,26 @@ const iconBaseUrl = ({ app, upstreamHost }) => {
   return `http://${upstreamHost || '127.0.0.1'}:${app.port}`;
 };
 
+/** http(s) 绝对链（含 OSS 签名 URL）会过期，且跨域 <img> 失败时显示裂图。 */
+const isAbsoluteHttpUrl = icon => /^https?:\/\//i.test(String(icon || '').trim());
+
+const hasInlineMenuSvg = menu => typeof menu?.iconSvg === 'string' && /^\s*<svg\b/i.test(menu.iconSvg);
+
+/**
+ * 快照里的图标不能离线稳定显示：icon 是 http(s) 绝对链，且没有可内联的 iconSvg。
+ * 同源 /api/.../file-id 或已写入的 iconSvg 不算。
+ */
+const menuIconsUnstable = menus => {
+  const visit = list =>
+    (Array.isArray(list) ? list : []).some(menu => {
+      if (isAbsoluteHttpUrl(menu?.icon) && !hasInlineMenuSvg(menu)) {
+        return true;
+      }
+      return menu?.children?.length ? visit(menu.children) : false;
+    });
+  return visit(menus);
+};
+
 const filenameOf = (iconPath, mimetype) => {
   const base = decodeURIComponent(
     String(iconPath || '')
@@ -71,8 +91,8 @@ const filenameOf = (iconPath, mimetype) => {
 
 /**
  * 拉取菜单相对路径 icon，经 saveIconFile 存入宿主 file-manager，并改写为同源静态 URL；
- * SVG 同时写入规范化后的 iconSvg，供前端内联跟侧栏 currentColor。
- * 应用挂了时网关无法回源子应用静态资源，但 snapshot 内 icon/iconSvg 仍可用。
+ * SVG 同时写入规范化后的 iconSvg。iconSvg 是离线稳定体：不依赖签名链，应用挂了仍可内联。
+ * resolveFileUrl 若返回 http(s) 绝对链（getFileUrl / OSS 签名），不写入 menu.icon，只保留 iconSvg。
  * 未配置 saveIconFile / resolveFileUrl 时原样返回。
  */
 const cacheMenuIcons = async ({ app, menus, upstreamHost, saveIconFile, resolveFileUrl, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, log } = {}) => {
@@ -121,7 +141,8 @@ const cacheMenuIcons = async ({ app, menus, upstreamHost, saveIconFile, resolveF
           return;
         }
         const fileUrl = await resolveFileUrl(fileId);
-        if (fileUrl) {
+        // 绝对链会过期。不落进快照；SVG 仍靠下面的 iconSvg 离线显示。
+        if (fileUrl && !isAbsoluteHttpUrl(fileUrl)) {
           urlByPath[iconPath] = fileUrl;
         }
         if (mimetype.includes('svg')) {
@@ -141,6 +162,8 @@ const cacheMenuIcons = async ({ app, menus, upstreamHost, saveIconFile, resolveF
 
 module.exports = {
   MAX_ICON_BYTES,
+  isAbsoluteHttpUrl,
+  menuIconsUnstable,
   collectRelativeIcons,
   rewriteMenuIcons,
   cacheMenuIcons
