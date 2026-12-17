@@ -346,6 +346,53 @@ describe('center menus / center token', function () {
       expect(down.pageData[0].menus[0].icon).to.equal('/api/v1/static/file/icon-file-1.svg?filename=orders.svg');
     });
 
+    it('running 时，快照里过期的绝对链会重新缓存为同源 URL 和 iconSvg', async () => {
+      let saves = 0;
+      await build({
+        saveIconFile: async () => {
+          saves += 1;
+          return 'icon-file-2';
+        },
+        resolveFileUrl: async id => `/api/v1/static/file-id/${id}?filename=orders.svg`
+      });
+      upstreamBody = {
+        integration: 'remote',
+        remote: { name: 'orders' },
+        menus: [{ key: 'orders', label: '订单', permission: 'orders:view', component: 'OrderList', icon: 'menu-icons/orders.svg' }]
+      };
+      await getMenus();
+      const row = await ordersRow();
+      const options = JSON.parse(JSON.stringify(row.options));
+      options.menuSnapshot.status = 'ok';
+      options.menuSnapshot.manifest.menus[0].icon = 'https://oss.example/on-boarding/dead.svg?Expires=1&Signature=x';
+      delete options.menuSnapshot.manifest.menus[0].iconSvg;
+      row.set('options', options);
+      row.changed('options', true);
+      await row.save();
+      const beforeSaves = saves;
+      const again = await getMenus();
+      expect(saves).to.be.greaterThan(beforeSaves);
+      expect(again.pageData[0].menus[0].icon).to.equal('/api/v1/static/file-id/icon-file-2?filename=orders.svg');
+      expect(again.pageData[0].menus[0].iconSvg).to.include('<svg');
+    });
+
+    it('挂了时不重拉过期绝对链，避免上游 404 清掉菜单', async () => {
+      await build();
+      await getMenus();
+      const row = await ordersRow();
+      const options = JSON.parse(JSON.stringify(row.options));
+      options.menuSnapshot.status = 'ok';
+      options.menuSnapshot.manifest.menus[0].icon = 'https://oss.example/dead.svg?Expires=1';
+      delete options.menuSnapshot.manifest.menus[0].iconSvg;
+      row.set({ status: 'error', message: 'down', options });
+      row.changed('options', true);
+      await row.save();
+      upstreamBody = null;
+      const data = await getMenus();
+      expect(data.pageData[0].menus.map(menu => menu.key)).to.deep.equal(['orders', 'refund']);
+      expect(data.pageData[0].menus[0].icon).to.equal('https://oss.example/dead.svg?Expires=1');
+    });
+
     it('挂了的应用仍受 filterCenterMenus 与 filterCenterApps 约束', async () => {
       await build({ filterCenterMenus: async ({ menus }) => menus.filter(menu => menu.permission !== 'refund:view') });
       await getMenus();

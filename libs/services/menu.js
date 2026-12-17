@@ -2,7 +2,7 @@ const fp = require('fastify-plugin');
 const { isLinked, linkedBaseUrl, linkedApiBaseUrl, KIND_LINKED, KIND_MANAGED } = require('../utils/appKind');
 const { isServed, SERVED_STATUSES } = require('../utils/appAvailability');
 const { normalizeMenuManifest, flattenLeafMenus, proxyMenuIcons } = require('../utils/menuManifest');
-const { cacheMenuIcons } = require('../utils/cacheMenuIcons');
+const { cacheMenuIcons, menuIconsUnstable } = require('../utils/cacheMenuIcons');
 const { fetchRemoteModuleConfig } = require('../utils/remoteModuleConfig');
 const { hasLabels, parseLabelI18n, mergeLabelI18n, appDefaultLabels } = require('../utils/labelI18n');
 
@@ -111,15 +111,18 @@ module.exports = fp(async (fastify, options) => {
     if (!snapshot) {
       return true;
     }
+    // status=ok 的快照默认不重拉。例外：icon 仍是会过期的 http(s) 绝对链且没有 iconSvg，
+    // 侧栏会裂图。应用回到 running 后的下一次读菜单再缓存成同源 URL + iconSvg。
     if (snapshot.status === 'ok') {
-      return false;
+      return menuIconsUnstable(snapshot.manifest?.menus);
     }
     return Date.now() - new Date(snapshot.fetchedAt || 0).getTime() > SNAPSHOT_RETRY_MS;
   };
 
   /**
    * 读快照；从未拉取或失败/未声明已过冷却期时懒拉取（让升级本插件后无需重新部署也能生效）。
-   * 应用不在运行中（挂了）时不拉取，直接用上一次拿到的快照，避免每次请求都等一次必然超时的拉取。
+   * 应用不在运行中（挂了）时不拉取，直接用上一次拿到的快照，避免每次请求都等一次必然超时的拉取，
+   * 也避免上游 404 把菜单快照清成 none。过期绝对链要等应用回到 running 再修。
    */
   const getSnapshot = async app => {
     const snapshot = app.options?.menuSnapshot || null;
